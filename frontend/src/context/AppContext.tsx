@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { Hospital, Patient, QueueEntry, Visit, HospitalStats, HealthStatus } from '../types/api';
 import { api } from '../services/api';
+import { useAuth } from '../auth/AuthContext';
 
 export type NavigationTab = 'dashboard' | 'queue' | 'patients' | 'visits' | 'hospitals' | 'reports' | 'settings';
 
@@ -52,9 +53,26 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<NavigationTab>('dashboard');
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
-  const [selectedHospitalId, setSelectedHospitalId] = useState<string>('');
+  const [selectedHospitalId, setSelectedHospitalIdState] = useState<string>(() => user?.hospitalId || '');
+
+  const setSelectedHospitalId = useCallback(
+    (id: string) => {
+      if (user?.hospitalId && id !== user.hospitalId) {
+        return;
+      }
+      setSelectedHospitalIdState(id);
+    },
+    [user?.hospitalId]
+  );
+
+  useEffect(() => {
+    if (user?.hospitalId) {
+      setSelectedHospitalIdState(user.hospitalId);
+    }
+  }, [user?.hospitalId]);
   const [queue, setQueue] = useState<QueueEntry[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [visits, setVisits] = useState<Visit[]>([]);
@@ -90,7 +108,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (Array.isArray(list)) {
         setHospitals(list);
         if (list.length > 0) {
-          setSelectedHospitalId((curr) => {
+          setSelectedHospitalIdState((curr) => {
+            if (user?.hospitalId) {
+              return user.hospitalId;
+            }
             if (!curr || !list.some((item) => item.hospitalId === curr)) {
               return list[0].hospitalId;
             }
@@ -103,7 +124,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setIsConnected(false);
       setLastErrorMessage(err.message || 'Cannot connect to C++ backend at http://127.0.0.1:8080/api/v1');
     }
-  }, []);
+  }, [user?.hospitalId]);
 
   // Refresh current hospital's data (Queue, Patients, Visits, Stats)
   const refreshHospitalData = useCallback(async (hId: string) => {
