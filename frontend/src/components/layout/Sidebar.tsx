@@ -113,9 +113,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
                 fontSize: '0.68rem',
                 fontWeight: 600,
                 letterSpacing: '0.04em',
-                backgroundColor: 'rgba(200, 168, 112, 0.14)',
-                border: '1px solid rgba(200, 168, 112, 0.28)',
-                color: '#E6D2AE',
+                backgroundColor: 'rgba(125, 147, 255, 0.14)',
+                border: '1px solid rgba(125, 147, 255, 0.28)',
+                color: '#C3CCFF',
               }}
             >
               <span>Role: {user.role}</span>
@@ -175,19 +175,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
                   width: '30px',
                   height: '30px',
                   borderRadius: '8px',
-                  backgroundColor: 'rgba(200, 168, 112, 0.14)',
-                  border: '1px solid rgba(200, 168, 112, 0.22)',
+                  backgroundColor: 'rgba(125, 147, 255, 0.14)',
+                  border: '1px solid rgba(125, 147, 255, 0.22)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   flexShrink: 0,
-                  color: '#D7BA84',
+                  color: '#A9B6FF',
                 }}
               >
                 <ShieldCheck size={15} />
               </div>
               <div>
-                <div style={{ fontWeight: 600, color: '#F2EFE9', fontSize: '0.8rem' }}>
+                <div style={{ fontWeight: 600, color: '#F2F5F8', fontSize: '0.8rem' }}>
                   Measured Care
                 </div>
                 <div style={{ color: '#8F99A5', fontSize: '0.72rem', marginTop: '1px', lineHeight: 1.35 }}>

@@ -8,7 +8,7 @@ import { StatusBadge } from '../components/common/StatusBadge';
 import { TriageBadge } from '../components/common/TriageBadge';
 import { Users, UserPlus, Search, Phone, Heart, Calendar, ArrowUpDown, FileText } from 'lucide-react';
 
-const avatarPalette = ['#1E3A5F', '#2D5E4F', '#9A7B4F', '#5B4B8A', '#7B3F3F', '#3B5E7A'];
+const avatarPalette = ['#3049D6', '#2D5E4F', '#3B55E0', '#5B4B8A', '#7B3F3F', '#3B5E7A'];
 
 export const PatientsPage: React.FC = () => {
   const { patients, visits, selectedHospital, selectedHospitalId, addPatient, addToast } = useApp();

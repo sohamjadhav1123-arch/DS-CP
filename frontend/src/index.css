@@ -1,68 +1,70 @@
 @charset "UTF-8";
 
+/* SmartER design tokens. Cold graphite and silver with one cobalt accent.
+   Display: Bricolage Grotesque. Text: Geist. Data: Geist Mono.
+   --font-serif keeps its name for compatibility; it now holds the display face. */
 :root,
 [data-theme="light"] {
-  --font-serif: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
-  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-serif: 'Bricolage Grotesque', 'Geist', system-ui, sans-serif;
+  --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Luxury Private Hospital — Light (Warm Alabaster & Deep Slate) */
-  --bg-app: #F6F4EF;
+  --bg-app: #EEF1F5;
+  --bg-canvas: #EEF1F5;
   --bg-surface: #FFFFFF;
-  --bg-subtle: #FAF9F5;
-  --bg-elevated: #F1EFE8;
-  --bg-navbar: rgba(255, 255, 255, 0.88);
-  --bg-sidebar: #111820;
+  --bg-subtle: #F6F8FA;
+  --bg-elevated: #E7EBF1;
+  --bg-navbar: rgba(255, 255, 255, 0.86);
+  --bg-sidebar: #0A0D11;
   --bg-sidebar-elevated: rgba(255, 255, 255, 0.04);
 
-  --border-light: #E6E2D8;
-  --border-subtle: #EFECE5;
-  --border-sidebar: rgba(255, 255, 255, 0.08);
+  --border-light: #DCE2EA;
+  --border-subtle: #E8ECF2;
+  --border-sidebar: rgba(196, 212, 236, 0.09);
 
-  --text-main: #18202A;
-  --text-secondary: #434E5B;
-  --text-muted: #6C7682;
-  --text-subtle: #97A0AA;
-  --text-sidebar: #9BA5B1;
-  --text-sidebar-active: #F8F6F1;
+  --text-main: #0E141B;
+  --text-secondary: #384452;
+  --text-muted: #5F6B7A;
+  --text-subtle: #8F9AA8;
+  --text-sidebar: #93A0B0;
+  --text-sidebar-active: #F2F5F8;
 
-  --accent: #1E3A5F;
-  --accent-hover: #152B47;
+  --accent: #3049D6;
+  --accent-hover: #2539B4;
   --accent-ink: #FFFFFF;
-  --accent-soft: rgba(30, 58, 95, 0.08);
+  --accent-soft: rgba(48, 73, 214, 0.08);
 
-  --gold: #9A7B4F;
-  --gold-soft: rgba(154, 123, 79, 0.12);
+  --gold: #3B55E0;
+  --gold-soft: rgba(59, 85, 224, 0.1);
 
-  --sage: #2D5E4F;
-  --sage-soft: #EBF3F0;
-  --sage-border: #CFE1DA;
+  --sage: #1D7556;
+  --sage-soft: #E6F4EE;
+  --sage-border: #C3E4D6;
 
-  --danger: #9E2A2B;
-  --danger-soft: #FAF0F0;
-  --danger-border: #EED5D5;
+  --danger: #B3261E;
+  --danger-soft: #FCEFEE;
+  --danger-border: #F2D2CF;
 
-  --warning: #A3681B;
-  --warning-soft: #FDF6EC;
-  --warning-border: #F2DFC2;
+  --warning: #A05F0E;
+  --warning-soft: #FDF5E8;
+  --warning-border: #F1DDBA;
 
-  --info: #2C5282;
-  --info-soft: #EDF3F9;
-  --info-border: #D2E0EE;
+  --info: #2F5BB7;
+  --info-soft: #EDF2FB;
+  --info-border: #D0DDF3;
 
   --purple: #5B4B8A;
   --purple-soft: #F3F0FA;
 
-  /* Triage Muted Clinical Palette */
-  --triage-1-bg: #9E2A2B;
-  --triage-2-bg: #B85D19;
-  --triage-3-bg: #A67B1E;
-  --triage-4-bg: #2E6F5E;
-  --triage-5-bg: #5B6570;
+  --triage-1-bg: #B3261E;
+  --triage-2-bg: #C2571A;
+  --triage-3-bg: #A87B12;
+  --triage-4-bg: #24775F;
+  --triage-5-bg: #5D6875;
 
-  --shadow-xs: 0 1px 2px rgba(20, 27, 36, 0.03);
-  --shadow-card: 0 1px 3px rgba(20, 27, 36, 0.04), 0 6px 20px rgba(20, 27, 36, 0.025);
-  --shadow-lg: 0 18px 40px -12px rgba(17, 24, 32, 0.16);
+  --shadow-xs: 0 1px 2px rgba(14, 20, 27, 0.04);
+  --shadow-card: 0 1px 2px rgba(14, 20, 27, 0.04), 0 8px 24px -8px rgba(14, 20, 27, 0.08);
+  --shadow-lg: 0 24px 48px -16px rgba(10, 13, 17, 0.22);
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -74,61 +76,62 @@
 }
 
 [data-theme="dark"] {
-  --bg-app: #0C1015;
-  --bg-surface: #141A22;
-  --bg-subtle: #192029;
-  --bg-elevated: #202833;
-  --bg-navbar: rgba(20, 26, 34, 0.88);
-  --bg-sidebar: #080B0E;
+  --bg-app: #0A0D11;
+  --bg-canvas: #0A0D11;
+  --bg-surface: #11161D;
+  --bg-subtle: #171D26;
+  --bg-elevated: #1E2531;
+  --bg-navbar: rgba(17, 22, 29, 0.86);
+  --bg-sidebar: #07090C;
   --bg-sidebar-elevated: rgba(255, 255, 255, 0.035);
 
-  --border-light: rgba(235, 228, 215, 0.11);
-  --border-subtle: rgba(235, 228, 215, 0.06);
-  --border-sidebar: rgba(235, 228, 215, 0.08);
+  --border-light: rgba(196, 212, 236, 0.11);
+  --border-subtle: rgba(196, 212, 236, 0.06);
+  --border-sidebar: rgba(196, 212, 236, 0.08);
 
-  --text-main: #F2EFE9;
-  --text-secondary: #CBC6BB;
-  --text-muted: #919BA6;
-  --text-subtle: #66707C;
-  --text-sidebar: #8F99A5;
-  --text-sidebar-active: #F7F4EE;
+  --text-main: #E9EDF2;
+  --text-secondary: #C1CAD6;
+  --text-muted: #93A0B0;
+  --text-subtle: #66727F;
+  --text-sidebar: #8D9AAA;
+  --text-sidebar-active: #F2F5F8;
 
-  --accent: #C8A870;
-  --accent-hover: #D6B984;
-  --accent-ink: #0E1318;
-  --accent-soft: rgba(200, 168, 112, 0.14);
+  --accent: #7D93FF;
+  --accent-hover: #95A7FF;
+  --accent-ink: #070A12;
+  --accent-soft: rgba(125, 147, 255, 0.14);
 
-  --gold: #C8A870;
-  --gold-soft: rgba(200, 168, 112, 0.14);
+  --gold: #7D93FF;
+  --gold-soft: rgba(125, 147, 255, 0.14);
 
-  --sage: #5AA88E;
-  --sage-soft: rgba(90, 168, 142, 0.14);
-  --sage-border: rgba(90, 168, 142, 0.28);
+  --sage: #5FCF9C;
+  --sage-soft: rgba(95, 207, 156, 0.13);
+  --sage-border: rgba(95, 207, 156, 0.28);
 
-  --danger: #DF6A6B;
-  --danger-soft: rgba(223, 106, 107, 0.14);
-  --danger-border: rgba(223, 106, 107, 0.28);
+  --danger: #FF7B70;
+  --danger-soft: rgba(255, 107, 94, 0.13);
+  --danger-border: rgba(255, 107, 94, 0.3);
 
-  --warning: #DDA04E;
-  --warning-soft: rgba(221, 160, 78, 0.14);
-  --warning-border: rgba(221, 160, 78, 0.28);
+  --warning: #F0B256;
+  --warning-soft: rgba(240, 178, 86, 0.13);
+  --warning-border: rgba(240, 178, 86, 0.28);
 
-  --info: #7DA5D4;
-  --info-soft: rgba(125, 165, 212, 0.14);
-  --info-border: rgba(125, 165, 212, 0.28);
+  --info: #8DB0EC;
+  --info-soft: rgba(141, 176, 236, 0.14);
+  --info-border: rgba(141, 176, 236, 0.28);
 
   --purple: #A799D1;
   --purple-soft: rgba(167, 153, 209, 0.14);
 
-  --triage-1-bg: #B94445;
-  --triage-2-bg: #C56F2D;
+  --triage-1-bg: #C8443B;
+  --triage-2-bg: #CB6A2A;
   --triage-3-bg: #B58B2C;
-  --triage-4-bg: #3D8A75;
-  --triage-5-bg: #697480;
+  --triage-4-bg: #2F8A6E;
+  --triage-5-bg: #66717E;
 
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.25), 0 8px 24px rgba(0, 0, 0, 0.2);
-  --shadow-lg: 0 20px 44px -12px rgba(0, 0, 0, 0.55);
+  --shadow-xs: 0 1px 2px rgba(3, 5, 8, 0.3);
+  --shadow-card: 0 1px 2px rgba(3, 5, 8, 0.3), 0 10px 28px -10px rgba(3, 5, 8, 0.6);
+  --shadow-lg: 0 24px 52px -14px rgba(3, 5, 8, 0.7);
 
   color-scheme: dark;
 }
@@ -151,7 +154,7 @@ body {
   background-color: var(--bg-app);
   color: var(--text-main);
   line-height: 1.55;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  font-feature-settings: "ss01";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   transition: background-color 0.2s ease, color 0.2s ease;
@@ -241,20 +244,20 @@ body {
   width: 38px;
   height: 38px;
   border-radius: 10px;
-  border: 1px solid rgba(200, 168, 112, 0.35);
-  background: linear-gradient(145deg, rgba(200, 168, 112, 0.16) 0%, rgba(200, 168, 112, 0.04) 100%);
+  border: 1px solid rgba(125, 147, 255, 0.35);
+  background: linear-gradient(145deg, rgba(125, 147, 255, 0.16) 0%, rgba(125, 147, 255, 0.04) 100%);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #D7BA84;
+  color: #A9B6FF;
   flex-shrink: 0;
 }
 
 .sidebar-wordmark {
   font-family: var(--font-serif);
-  font-size: 1.55rem;
+  font-size: 1.3rem;
   font-weight: 600;
-  color: #F7F4EE;
+  color: #F2F5F8;
   letter-spacing: 0.01em;
   line-height: 1;
 }
@@ -262,7 +265,7 @@ body {
 .sidebar-kicker {
   font-size: 0.625rem;
   font-weight: 600;
-  color: #C8A870;
+  color: #7D93FF;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   margin-top: 3px;
@@ -314,9 +317,9 @@ body {
 }
 
 .nav-pill.active {
-  background-color: rgba(200, 168, 112, 0.12);
-  border-color: rgba(200, 168, 112, 0.26);
-  color: #F8F5EE;
+  background-color: rgba(125, 147, 255, 0.12);
+  border-color: rgba(125, 147, 255, 0.26);
+  color: #F2F5F8;
   font-weight: 600;
 }
 
@@ -328,7 +331,7 @@ body {
   bottom: 7px;
   width: 3px;
   border-radius: 0 3px 3px 0;
-  background-color: #C8A870;
+  background-color: #7D93FF;
 }
 
 .nav-badge {
@@ -344,9 +347,9 @@ body {
 }
 
 .nav-pill.active .nav-badge {
-  background-color: #C8A870;
-  color: #111820;
-  border-color: #C8A870;
+  background-color: #7D93FF;
+  color: #0A0D11;
+  border-color: #7D93FF;
 }
 
 .sidebar-footer {
@@ -530,12 +533,12 @@ body {
    Welcome Hero Banner (Editorial Slate & Champagne)
    ========================================================= */
 .welcome-banner {
-  background-color: #121A24;
-  background-image: linear-gradient(115deg, #121A24 0%, #1B2838 58%, #223244 100%);
-  border: 1px solid rgba(200, 168, 112, 0.22);
+  background-color: #0F1420;
+  background-image: linear-gradient(115deg, #0F1420 0%, #141B2B 58%, #1A2340 100%);
+  border: 1px solid rgba(125, 147, 255, 0.22);
   border-radius: var(--radius-xl);
   padding: 28px 34px;
-  color: #F7F4EE;
+  color: #F2F5F8;
   position: relative;
   overflow: hidden;
   box-shadow: var(--shadow-card);
@@ -552,7 +555,7 @@ body {
   top: 0;
   bottom: 0;
   width: 55%;
-  background: radial-gradient(circle at 80% 35%, rgba(200, 168, 112, 0.18) 0%, rgba(200, 168, 112, 0) 65%);
+  background: radial-gradient(circle at 80% 35%, rgba(125, 147, 255, 0.18) 0%, rgba(125, 147, 255, 0) 65%);
   pointer-events: none;
 }
 
@@ -563,11 +566,11 @@ body {
 
 .welcome-title {
   font-family: var(--font-serif);
-  font-size: 1.95rem;
+  font-size: 1.7rem;
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.15;
-  color: #FAF8F3;
+  color: #F2F5F8;
   margin-bottom: 6px;
 }
 
@@ -589,9 +592,8 @@ body {
 
 .motto-text {
   font-family: var(--font-serif);
-  font-style: italic;
-  font-size: 1.45rem;
-  color: #DFC496;
+  font-size: 1.2rem;
+  color: #B4C0FF;
   line-height: 1.1;
 }
 
@@ -645,7 +647,7 @@ body {
 
 .card-value {
   font-family: var(--font-serif);
-  font-size: 2.25rem;
+  font-size: 2rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-main);
@@ -735,7 +737,7 @@ body {
 
 .card-title {
   font-family: var(--font-serif);
-  font-size: 1.25rem;
+  font-size: 1.08rem;
   font-weight: 600;
   color: var(--text-main);
   margin: 0;
@@ -751,7 +753,7 @@ body {
 
 .page-title {
   font-family: var(--font-serif);
-  font-size: 1.75rem;
+  font-size: 1.6rem;
   font-weight: 600;
   color: var(--text-main);
   line-height: 1.15;
@@ -1178,7 +1180,7 @@ body {
 
 .modal-title {
   font-family: var(--font-serif);
-  font-size: 1.35rem;
+  font-size: 1.2rem;
   font-weight: 600;
   color: var(--text-main);
   margin: 0;

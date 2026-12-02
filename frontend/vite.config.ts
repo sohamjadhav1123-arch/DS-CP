@@ -8,9 +8,6 @@ export default defineConfig({
       output: {
         manualChunks: {
           'react-vendor': ['react', 'react-dom', 'react-router'],
-          'three-core': ['three'],
-          'three-drei': ['@react-three/fiber', '@react-three/drei', '@react-three/postprocessing', 'postprocessing'],
-          'gsap-lenis': ['gsap', 'lenis'],
         },
       },
     },

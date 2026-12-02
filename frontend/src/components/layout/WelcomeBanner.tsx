@@ -22,7 +22,7 @@ export const WelcomeBanner: React.FC = () => {
             fontWeight: 600,
             letterSpacing: '0.14em',
             textTransform: 'uppercase',
-            color: '#C8A870',
+            color: '#7D93FF',
             marginBottom: '8px',
           }}
         >
@@ -47,7 +47,7 @@ export const WelcomeBanner: React.FC = () => {
           <svg width="84" height="18" viewBox="0 0 84 18" fill="none" aria-hidden="true">
             <path
               d="M0 9 H28 L33 2 L38 16 L43 5 L47 13 L51 9 H84"
-              stroke="#C8A870"
+              stroke="#7D93FF"
               strokeWidth="1.5"
               strokeLinecap="round"
               strokeLinejoin="round"

@@ -101,7 +101,7 @@ export const HospitalsPage: React.FC = () => {
                       top: 0,
                       right: 0,
                       backgroundColor: 'var(--gold)',
-                      color: '#111820',
+                      color: '#0A0D11',
                       fontSize: '0.68rem',
                       fontWeight: 700,
                       letterSpacing: '0.04em',

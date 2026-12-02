@@ -58,12 +58,12 @@ export const AppContent: React.FC = () => {
               <div
                 style={{
                   minHeight: '100vh',
-                  backgroundColor: '#F6F4EF',
-                  color: '#18202A',
+                  backgroundColor: '#EEF1F5',
+                  color: '#0E141B',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  fontFamily: "'Cormorant Garamond', Georgia, serif",
+                  fontFamily: "'Bricolage Grotesque', system-ui, sans-serif",
                   fontSize: '1.4rem',
                 }}
               >

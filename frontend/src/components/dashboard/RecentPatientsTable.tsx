@@ -12,7 +12,7 @@ interface RecentPatientsTableProps {
   showViewAll?: boolean;
 }
 
-const avatarPalette = ['#1E3A5F', '#2D5E4F', '#9A7B4F', '#5B4B8A', '#7B3F3F', '#3B5E7A'];
+const avatarPalette = ['#3049D6', '#2D5E4F', '#3B55E0', '#5B4B8A', '#7B3F3F', '#3B5E7A'];
 
 export const RecentPatientsTable: React.FC<RecentPatientsTableProps> = ({
   limit = 4,

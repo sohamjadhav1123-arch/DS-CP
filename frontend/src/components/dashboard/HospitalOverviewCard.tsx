@@ -40,12 +40,12 @@ export const HospitalOverviewCard: React.FC = () => {
               width: '56px',
               height: '56px',
               borderRadius: '12px',
-              background: 'linear-gradient(145deg, #151E28 0%, #223042 100%)',
-              border: '1px solid rgba(200, 168, 112, 0.35)',
+              background: 'linear-gradient(145deg, #0F1420 0%, #1A2340 100%)',
+              border: '1px solid rgba(125, 147, 255, 0.35)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#DFC496',
+              color: '#B4C0FF',
               flexShrink: 0,
             }}
           >

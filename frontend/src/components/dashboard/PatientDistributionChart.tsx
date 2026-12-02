@@ -29,14 +29,14 @@ export const PatientDistributionChart: React.FC = () => {
     ? {
         waiting: '#DDA04E',
         treatment: '#7DA5D4',
-        admitted: '#C8A870',
+        admitted: '#7D93FF',
         discharged: '#5AA88E',
         empty: '#242D39',
       }
     : {
         waiting: '#B68534',
-        treatment: '#1E3A5F',
-        admitted: '#9A7B4F',
+        treatment: '#3049D6',
+        admitted: '#3B55E0',
         discharged: '#2D5E4F',
         empty: '#EAE6DC',
       };
