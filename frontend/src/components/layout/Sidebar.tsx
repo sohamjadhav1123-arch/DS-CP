@@ -1,164 +1,248 @@
 import React from 'react';
-import { useApp, NavigationTab } from '../../context/AppContext';
+import { NavLink, Link, useNavigate } from 'react-router';
+import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../auth/AuthContext';
 import {
   LayoutDashboard,
   AlertTriangle,
   Users,
   History,
+  PlusCircle,
   Building2,
   BarChart3,
   Settings,
   HeartPulse,
+  ShieldCheck,
+  UserCog,
+  X,
 } from 'lucide-react';
 
-export const Sidebar: React.FC = () => {
-  const { activeTab, setActiveTab, queue } = useApp();
+interface SidebarProps {
+  isOpen?: boolean;
+  onClose?: () => void;
+}
 
-  const navItems: { id: NavigationTab; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={19} /> },
+interface NavRouteItem {
+  to: string;
+  label: string;
+  icon: React.ReactNode;
+  end?: boolean;
+  badge?: number;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => {
+  const { queue, isConnected } = useApp();
+  const { user, canAccessRoute, can } = useAuth();
+  const navigate = useNavigate();
+  const canRecordVisit = can('visits:record');
+
+  const clinicalNav: NavRouteItem[] = [
+    { to: '/dashboard', label: 'Clinical Overview', icon: <LayoutDashboard size={17} />, end: true },
     {
-      id: 'queue',
+      to: '/dashboard/queue',
       label: 'Emergency Queue',
-      icon: <AlertTriangle size={19} />,
+      icon: <AlertTriangle size={17} />,
       badge: queue.length > 0 ? queue.length : undefined,
     },
-    { id: 'patients', label: 'Patients', icon: <Users size={19} /> },
-    { id: 'visits', label: 'Visit History', icon: <History size={19} /> },
-    { id: 'hospitals', label: 'Hospitals', icon: <Building2 size={19} /> },
-    { id: 'reports', label: 'Reports', icon: <BarChart3 size={19} /> },
-    { id: 'settings', label: 'Settings', icon: <Settings size={19} /> },
-  ];
+    { to: '/patients', label: 'Patient Registry', icon: <Users size={17} /> },
+    { to: '/visits', label: 'Visit History', icon: <History size={17} /> },
+  ].filter((item) => canAccessRoute(item.to));
+
+  const adminNav: NavRouteItem[] = [
+    { to: '/hospitals', label: 'Medical Centers', icon: <Building2 size={17} /> },
+    { to: '/reports', label: 'Audit & Analytics', icon: <BarChart3 size={17} /> },
+    { to: '/staff', label: 'Staff & Access', icon: <UserCog size={17} /> },
+    { to: '/settings', label: 'Preferences', icon: <Settings size={17} /> },
+  ].filter((item) => canAccessRoute(item.to));
 
   return (
-    <aside className="sidebar">
-      {/* Brand Header */}
-      <div className="sidebar-brand">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <div
-            style={{
-              width: '38px',
-              height: '38px',
-              borderRadius: '10px',
-              background: 'linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 4px 12px rgba(37, 99, 235, 0.4)',
-            }}
-          >
-            <HeartPulse size={22} color="#FFFFFF" />
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <span
-              style={{
-                fontSize: '1.25rem',
-                fontWeight: 800,
-                color: '#FFFFFF',
-                letterSpacing: '-0.02em',
-                lineHeight: 1.1,
-              }}
-            >
-              SmartER
-            </span>
-            <span
-              style={{
-                fontSize: '0.625rem',
-                fontWeight: 600,
-                color: '#94A3B8',
-                letterSpacing: '0.04em',
-                textTransform: 'uppercase',
-                marginTop: '2px',
-              }}
-            >
-              C++17 Engine
-            </span>
-          </div>
-        </div>
-        <p className="sidebar-sub">
-          Hospital Emergency Queue &amp; Patient History Management
-        </p>
-      </div>
+    <>
+      {/* Mobile drawer backdrop */}
+      <div
+        className={`sidebar-backdrop ${isOpen ? 'open' : ''}`}
+        onClick={onClose}
+        aria-hidden="true"
+      />
 
-      {/* Nav Menu */}
-      <nav className="sidebar-nav">
-        {navItems.map((item) => {
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              className={`nav-pill ${isActive ? 'active' : ''}`}
+      <aside className={`sidebar ${isOpen ? 'open' : ''}`} aria-label="Primary Navigation">
+        {/* Brand Header */}
+        <div className="sidebar-brand">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+            <Link
+              to="/"
+              onClick={onClose}
+              style={{ display: 'flex', alignItems: 'center', gap: '12px', textDecoration: 'none' }}
+              title="Return to SmartER Home"
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <span style={{ opacity: isActive ? 1 : 0.85 }}>{item.icon}</span>
-                <span>{item.label}</span>
+              <div className="sidebar-emblem">
+                <HeartPulse size={20} strokeWidth={1.8} />
               </div>
-              {item.badge !== undefined && (
-                <span
-                  style={{
-                    backgroundColor: isActive ? '#FFFFFF' : '#EF4444',
-                    color: isActive ? '#2563EB' : '#FFFFFF',
-                    borderRadius: '12px',
-                    fontSize: '0.6875rem',
-                    fontWeight: 700,
-                    padding: '2px 7px',
-                    lineHeight: 1,
-                  }}
-                >
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                <span className="sidebar-wordmark">SmartER</span>
+                <span className="sidebar-kicker">Private Clinical Suite</span>
+              </div>
+            </Link>
 
-      {/* Footer Card with Pulse Wave */}
-      <div className="sidebar-footer">
-        <div className="sidebar-card">
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="mobile-menu-btn action-icon-btn"
+                style={{
+                  width: '30px',
+                  height: '30px',
+                  backgroundColor: 'rgba(255,255,255,0.06)',
+                  borderColor: 'rgba(255,255,255,0.1)',
+                  color: '#CBD5E1',
+                }}
+                aria-label="Close navigation menu"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+          <p className="sidebar-sub">
+            Emergency Triage &amp; Concierge Patient Records
+          </p>
+          {user && (
             <div
               style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(37, 99, 235, 0.35)',
-                display: 'flex',
+                marginTop: '10px',
+                display: 'inline-flex',
                 alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
+                gap: '6px',
+                padding: '3px 9px',
+                borderRadius: '999px',
+                fontSize: '0.68rem',
+                fontWeight: 600,
+                letterSpacing: '0.04em',
+                backgroundColor: 'rgba(200, 168, 112, 0.14)',
+                border: '1px solid rgba(200, 168, 112, 0.28)',
+                color: '#E6D2AE',
               }}
             >
-              <Users size={16} color="#60A5FA" />
+              <span>Role: {user.role}</span>
             </div>
-            <div>
-              <div style={{ fontWeight: 600, color: '#F1F5F9', fontSize: '0.8125rem' }}>
-                Better Care
-              </div>
-              <div style={{ color: '#94A3B8', fontSize: '0.75rem', marginTop: '2px' }}>
-                Faster Response
-              </div>
-              <div style={{ color: '#64748B', fontSize: '0.6875rem', marginTop: '1px' }}>
-                Smarter Management
-              </div>
-            </div>
-          </div>
+          )}
+        </div>
 
-          {/* SVG Pulse Line */}
-          <div style={{ marginTop: '12px', height: '24px', opacity: 0.65 }}>
-            <svg width="100%" height="24" viewBox="0 0 160 24" fill="none">
-              <path
-                d="M0 12 H40 L46 3 L52 21 L58 8 L64 16 L70 12 H160"
-                stroke="#60A5FA"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+        {/* Clinical Navigation */}
+        <nav className="sidebar-nav">
+          <div className="sidebar-section-label">Clinical Care</div>
+          {clinicalNav.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              onClick={onClose}
+              className={({ isActive }) => `nav-pill ${isActive ? 'active' : ''}`}
+              style={{ textDecoration: 'none' }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '11px' }}>
+                <span style={{ display: 'inline-flex', opacity: 0.88 }}>{item.icon}</span>
+                <span>{item.label}</span>
+              </span>
+              {item.badge !== undefined && <span className="nav-badge">{item.badge}</span>}
+            </NavLink>
+          ))}
+
+          {canRecordVisit && (
+            <button
+              type="button"
+              onClick={() => {
+                navigate('/visits?new=1');
+                onClose?.();
+              }}
+              className="nav-pill"
+              style={{ width: '100%', textAlign: 'left', border: 'none', background: 'transparent' }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '11px' }}>
+                <span style={{ display: 'inline-flex', opacity: 0.88 }}>
+                  <PlusCircle size={17} />
+                </span>
+                <span>Add Clinical Visit</span>
+              </span>
+            </button>
+          )}
+
+          {adminNav.length > 0 && (
+            <>
+              <div className="sidebar-section-label" style={{ marginTop: '18px' }}>
+                Administration
+              </div>
+              {adminNav.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  onClick={onClose}
+                  className={({ isActive }) => `nav-pill ${isActive ? 'active' : ''}`}
+                  style={{ textDecoration: 'none' }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '11px' }}>
+                    <span style={{ display: 'inline-flex', opacity: 0.88 }}>{item.icon}</span>
+                    <span>{item.label}</span>
+                  </span>
+                </NavLink>
+              ))}
+            </>
+          )}
+        </nav>
+
+        {/* Quiet Editorial Footer Card */}
+        <div className="sidebar-footer">
+          <div className="sidebar-card">
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+              <div
+                style={{
+                  width: '30px',
+                  height: '30px',
+                  borderRadius: '8px',
+                  backgroundColor: 'rgba(200, 168, 112, 0.14)',
+                  border: '1px solid rgba(200, 168, 112, 0.22)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                  color: '#D7BA84',
+                }}
+              >
+                <ShieldCheck size={15} />
+              </div>
+              <div>
+                <div style={{ fontWeight: 600, color: '#F2EFE9', fontSize: '0.8rem' }}>
+                  Measured Care
+                </div>
+                <div style={{ color: '#8F99A5', fontSize: '0.72rem', marginTop: '1px', lineHeight: 1.35 }}>
+                  Precision triage &amp; continuous medical history
+                </div>
+              </div>
+            </div>
+
+            <div
+              style={{
+                marginTop: '4px',
+                paddingTop: '8px',
+                borderTop: '1px solid rgba(255, 255, 255, 0.06)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                fontSize: '0.7rem',
+                color: '#8F99A5',
+              }}
+            >
+              <span>Engine Status</span>
+              <span
+                style={{
+                  color: isConnected ? '#70C1A5' : '#E08080',
+                  fontWeight: 600,
+                }}
+              >
+                {isConnected ? 'Operational' : 'Standby'}
+              </span>
+            </div>
           </div>
         </div>
-      </div>
-    </aside>
+      </aside>
+    </>
   );
 };
-

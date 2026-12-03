@@ -1,16 +1,22 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../auth/AuthContext';
 import { Modal } from '../common/Modal';
 import { UserPlus, PlusCircle, AlertTriangle, FileText, ChevronRight } from 'lucide-react';
 
 export const QuickActionsCard: React.FC = () => {
   const {
-    setActiveTab,
     addPatient,
     addVisit,
     selectedHospitalId,
     patients,
+    addToast,
   } = useApp();
+  const { can } = useAuth();
+  const canRegister = can('patients:register');
+  const canRecordVisit = can('visits:record');
+  const navigate = useNavigate();
 
   // Modals
   const [showRegisterModal, setShowRegisterModal] = useState(false);
@@ -22,7 +28,7 @@ export const QuickActionsCard: React.FC = () => {
   const [pAge, setPAge] = useState('32');
   const [pGender, setPGender] = useState('Male');
   const [pBlood, setPBlood] = useState('O+');
-  const [pPhone, setPPhone] = useState('+91 98765 43210');
+  const [pPhone, setPPhone] = useState('');
   const [pLoading, setPLoading] = useState(false);
 
   // Form states - Visit
@@ -34,38 +40,47 @@ export const QuickActionsCard: React.FC = () => {
 
   const handleRegisterPatient = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pId || !pName) return;
+    if (!canRegister) {
+      addToast('error', 'Access Denied', 'Your role cannot register patients.');
+      return;
+    }
+    if (!pId.trim() || !pName.trim()) return;
     setPLoading(true);
     const res = await addPatient({
-      patientId: pId,
-      name: pName,
+      patientId: pId.trim(),
+      name: pName.trim(),
       age: parseInt(pAge, 10) || 25,
       gender: pGender,
       bloodGroup: pBlood,
-      contactPhone: pPhone,
+      contactPhone: pPhone.trim() || 'Not provided',
     });
     setPLoading(false);
     if (res) {
       setPId('');
       setPName('');
+      setPPhone('');
       setShowRegisterModal(false);
     }
   };
 
   const handleAddVisit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const pid = vPatientId || (patients.length > 0 ? patients[0].patientId : '');
-    if (!pid || !vComplaint) return;
+    if (!canRecordVisit) {
+      addToast('error', 'Access Denied', 'Your role cannot record new visits.');
+      return;
+    }
+    if (!vPatientId || !vComplaint.trim()) return;
     setVLoading(true);
     const res = await addVisit({
-      patientId: pid,
+      patientId: vPatientId,
       triageLevel: parseInt(vTriage, 10) || 3,
-      chiefComplaint: vComplaint,
+      chiefComplaint: vComplaint.trim(),
       admitToEmergencyQueue: vAdmitQueue,
       arrivalTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     });
     setVLoading(false);
     if (res) {
+      setVPatientId('');
       setVComplaint('');
       setShowVisitModal(false);
     }
@@ -73,69 +88,74 @@ export const QuickActionsCard: React.FC = () => {
 
   return (
     <div className="content-card">
-      <div className="card-header" style={{ marginBottom: '12px' }}>
-        <h2 className="card-title">Quick Actions</h2>
+      <div className="card-header" style={{ marginBottom: '14px' }}>
+        <div>
+          <h2 className="card-title">Concierge Actions</h2>
+          <p className="card-subtitle">Direct admission &amp; registry tools</p>
+        </div>
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        {canRegister && (
+          <button
+            type="button"
+            onClick={() => setShowRegisterModal(true)}
+            className="quick-action-item"
+            disabled={!selectedHospitalId}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div className="quick-action-icon" style={{ backgroundColor: 'var(--info-soft)', color: 'var(--info)' }}>
+                <UserPlus size={15} />
+              </div>
+              <span>Register Patient</span>
+            </div>
+            <ChevronRight size={15} style={{ color: 'var(--text-muted)' }} />
+          </button>
+        )}
+
+        {canRecordVisit && (
+          <button
+            type="button"
+            onClick={() => setShowVisitModal(true)}
+            className="quick-action-item"
+            disabled={!selectedHospitalId}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div className="quick-action-icon" style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}>
+                <PlusCircle size={15} />
+              </div>
+              <span>Add Clinical Visit</span>
+            </div>
+            <ChevronRight size={15} style={{ color: 'var(--text-muted)' }} />
+          </button>
+        )}
+
         <button
-          onClick={() => setShowRegisterModal(true)}
+          type="button"
+          onClick={() => navigate('/dashboard/queue')}
           className="quick-action-item"
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div className="quick-action-icon" style={{ backgroundColor: '#EFF6FF', color: '#2563EB' }}>
-              <UserPlus size={16} />
+            <div className="quick-action-icon" style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+              <AlertTriangle size={15} />
             </div>
-            <span style={{ fontWeight: 600, fontSize: '0.875rem', color: '#1E293B' }}>
-              Register Patient
-            </span>
+            <span>Open Emergency Queue</span>
           </div>
-          <ChevronRight size={16} color="#94A3B8" />
+          <ChevronRight size={15} style={{ color: 'var(--text-muted)' }} />
         </button>
 
         <button
-          onClick={() => setShowVisitModal(true)}
+          type="button"
+          onClick={() => navigate('/patients')}
           className="quick-action-item"
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div className="quick-action-icon" style={{ backgroundColor: '#F0FDF4', color: '#16A34A' }}>
-              <PlusCircle size={16} />
+            <div className="quick-action-icon" style={{ backgroundColor: 'var(--gold-soft)', color: 'var(--gold)' }}>
+              <FileText size={15} />
             </div>
-            <span style={{ fontWeight: 600, fontSize: '0.875rem', color: '#1E293B' }}>
-              Add Visit
-            </span>
+            <span>Browse Patient Records</span>
           </div>
-          <ChevronRight size={16} color="#94A3B8" />
-        </button>
-
-        <button
-          onClick={() => setActiveTab('queue')}
-          className="quick-action-item"
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div className="quick-action-icon" style={{ backgroundColor: '#FEF2F2', color: '#EF4444' }}>
-              <AlertTriangle size={16} />
-            </div>
-            <span style={{ fontWeight: 600, fontSize: '0.875rem', color: '#1E293B' }}>
-              View Queue
-            </span>
-          </div>
-          <ChevronRight size={16} color="#94A3B8" />
-        </button>
-
-        <button
-          onClick={() => setActiveTab('patients')}
-          className="quick-action-item"
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div className="quick-action-icon" style={{ backgroundColor: '#F8FAFC', color: '#64748B' }}>
-              <FileText size={16} />
-            </div>
-            <span style={{ fontWeight: 600, fontSize: '0.875rem', color: '#1E293B' }}>
-              View Records
-            </span>
-          </div>
-          <ChevronRight size={16} color="#94A3B8" />
+          <ChevronRight size={15} style={{ color: 'var(--text-muted)' }} />
         </button>
       </div>
 
@@ -144,14 +164,13 @@ export const QuickActionsCard: React.FC = () => {
         isOpen={showRegisterModal}
         onClose={() => setShowRegisterModal(false)}
         title="Register New Patient"
-        subtitle={`Inserting into Custom Hash Table registry (Hospital: ${selectedHospitalId})`}
+        subtitle={`Inserting into custom Hash Table & BST (Facility ${selectedHospitalId || '—'})`}
       >
-        <form onSubmit={handleRegisterPatient} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <form onSubmit={handleRegisterPatient} style={{ display: 'flex', flexDirection: 'column', gap: '13px' }}>
           <div>
-            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-              Patient ID *
-            </label>
+            <label className="form-label" htmlFor="qa-pat-id">Patient ID *</label>
             <input
+              id="qa-pat-id"
               type="text"
               required
               placeholder="e.g. 1009"
@@ -162,10 +181,9 @@ export const QuickActionsCard: React.FC = () => {
           </div>
 
           <div>
-            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-              Full Name *
-            </label>
+            <label className="form-label" htmlFor="qa-pat-name">Full Name *</label>
             <input
+              id="qa-pat-name"
               type="text"
               required
               placeholder="e.g. Ananya Sen"
@@ -177,10 +195,9 @@ export const QuickActionsCard: React.FC = () => {
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <div>
-              <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-                Age
-              </label>
+              <label className="form-label" htmlFor="qa-pat-age">Age</label>
               <input
+                id="qa-pat-age"
                 type="number"
                 min="0"
                 max="125"
@@ -190,10 +207,9 @@ export const QuickActionsCard: React.FC = () => {
               />
             </div>
             <div>
-              <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-                Gender
-              </label>
+              <label className="form-label" htmlFor="qa-pat-gender">Gender</label>
               <select
+                id="qa-pat-gender"
                 value={pGender}
                 onChange={(e) => setPGender(e.target.value)}
                 className="form-input"
@@ -207,10 +223,9 @@ export const QuickActionsCard: React.FC = () => {
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <div>
-              <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-                Blood Group
-              </label>
+              <label className="form-label" htmlFor="qa-pat-blood">Blood Group</label>
               <select
+                id="qa-pat-blood"
                 value={pBlood}
                 onChange={(e) => setPBlood(e.target.value)}
                 className="form-input"
@@ -226,11 +241,11 @@ export const QuickActionsCard: React.FC = () => {
               </select>
             </div>
             <div>
-              <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-                Contact Phone
-              </label>
+              <label className="form-label" htmlFor="qa-pat-phone">Contact Phone</label>
               <input
+                id="qa-pat-phone"
                 type="text"
+                placeholder="+91 98765 43210"
                 value={pPhone}
                 onChange={(e) => setPPhone(e.target.value)}
                 className="form-input"
@@ -238,7 +253,7 @@ export const QuickActionsCard: React.FC = () => {
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '14px' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
             <button
               type="button"
               onClick={() => setShowRegisterModal(false)}
@@ -261,15 +276,20 @@ export const QuickActionsCard: React.FC = () => {
       <Modal
         isOpen={showVisitModal}
         onClose={() => setShowVisitModal(false)}
-        title="Record Patient Visit"
-        subtitle="Appends to Singly Linked List visit history & optionally enqueues into Min-Heap"
+        title="Record Clinical Visit"
+        subtitle="Appends to Linked List visit history & optionally enqueues into Min-Heap"
       >
-        <form onSubmit={handleAddVisit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <form onSubmit={handleAddVisit} style={{ display: 'flex', flexDirection: 'column', gap: '13px' }}>
+          {patients.length === 0 && (
+            <div className="surface-inset" style={{ fontSize: '0.8rem', color: 'var(--warning)' }}>
+              No registered patients in this hospital yet. Please register a patient first.
+            </div>
+          )}
+
           <div>
-            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-              Select Patient *
-            </label>
+            <label className="form-label" htmlFor="qa-visit-pat">Select Patient *</label>
             <select
+              id="qa-visit-pat"
               value={vPatientId}
               onChange={(e) => setVPatientId(e.target.value)}
               className="form-input"
@@ -285,10 +305,9 @@ export const QuickActionsCard: React.FC = () => {
           </div>
 
           <div>
-            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-              Triage Severity (1 = Highest / Critical) *
-            </label>
+            <label className="form-label" htmlFor="qa-visit-triage">Triage Severity (1 = Highest / Critical) *</label>
             <select
+              id="qa-visit-triage"
               value={vTriage}
               onChange={(e) => setVTriage(e.target.value)}
               className="form-input"
@@ -302,13 +321,12 @@ export const QuickActionsCard: React.FC = () => {
           </div>
 
           <div>
-            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-              Chief Complaint / Symptoms *
-            </label>
+            <label className="form-label" htmlFor="qa-visit-complaint">Chief Complaint / Symptoms *</label>
             <textarea
+              id="qa-visit-complaint"
               required
               rows={3}
-              placeholder="e.g. Acute severe chest pain radiating to left arm..."
+              placeholder="e.g. Acute chest discomfort radiating to left arm..."
               value={vComplaint}
               onChange={(e) => setVComplaint(e.target.value)}
               className="form-input"
@@ -316,20 +334,20 @@ export const QuickActionsCard: React.FC = () => {
             />
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px' }}>
             <input
               type="checkbox"
               id="admitQueue"
               checked={vAdmitQueue}
               onChange={(e) => setVAdmitQueue(e.target.checked)}
-              style={{ width: '16px', height: '16px', accentColor: '#2563EB', cursor: 'pointer' }}
+              style={{ width: '16px', height: '16px', accentColor: 'var(--accent)', cursor: 'pointer' }}
             />
-            <label htmlFor="admitQueue" style={{ fontSize: '0.8125rem', color: '#1E293B', cursor: 'pointer' }}>
+            <label htmlFor="admitQueue" style={{ fontSize: '0.82rem', color: 'var(--text-main)', cursor: 'pointer' }}>
               Admit directly to Emergency Min-Heap Queue
             </label>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '14px' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
             <button
               type="button"
               onClick={() => setShowVisitModal(false)}
@@ -339,7 +357,7 @@ export const QuickActionsCard: React.FC = () => {
             </button>
             <button
               type="submit"
-              disabled={vLoading}
+              disabled={vLoading || patients.length === 0}
               className="btn-primary"
             >
               {vLoading ? 'Recording...' : 'Record Visit'}
@@ -350,4 +368,3 @@ export const QuickActionsCard: React.FC = () => {
     </div>
   );
 };
-

@@ -316,6 +316,28 @@ bool SmartERSystem::updatePatient(const std::string& hospitalId,
                                           newBloodGroup, newPhone);
 }
 
+bool SmartERSystem::deletePatient(const std::string& hospitalId, const std::string& patientId) {
+    Hospital* hosp = getHospital(hospitalId);
+    if (!hosp) return false;
+    if (!hasPatient(hospitalId, patientId)) return false;
+
+    if (isDatabaseEnabled()) {
+        if (!dbManager_->deletePatient(hospitalId, patientId)) {
+            return false;
+        }
+    }
+
+    // Remove from hospital's emergency triage queue if currently waiting
+    hosp->getEmergencyQueue().removePatient(patientId);
+
+    // Remove all linked-list visit records for this patient
+    visitHistory_.removeVisitsForPatient(hospitalId, patientId);
+
+    // Remove from BST index and canonical HashTable registry
+    patientBST_.removePatient(hospitalId, patientId);
+    return patientRegistry_.deletePatient(hospitalId, patientId);
+}
+
 // ==========================================
 // 3. Emergency Queue (Min-Heap)
 // ==========================================

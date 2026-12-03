@@ -1,5 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../auth/AuthContext';
+import { Visit } from '../types/api';
 import { TriageBadge } from '../components/common/TriageBadge';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { Modal } from '../components/common/Modal';
@@ -9,15 +12,28 @@ import {
   Search,
   Clock,
   Activity,
-  CheckCircle,
-  FileText,
+  Filter,
   User,
 } from 'lucide-react';
 
 export const VisitsPage: React.FC = () => {
-  const { visits, patients, addVisit, updateVisitStatus } = useApp();
+  const { visits, patients, selectedHospital, selectedHospitalId, addVisit, updateVisitStatus, addToast } = useApp();
+  const { can } = useAuth();
+  const canRecordVisit = can('visits:record');
+  const canUpdateVisit = can('visits:update');
   const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    if (searchParams.get('new') === '1' && canRecordVisit) {
+      setShowAddModal(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('new');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams, canRecordVisit]);
 
   // Add visit form states
   const [vPatientId, setVPatientId] = useState('');
@@ -27,32 +43,48 @@ export const VisitsPage: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Status update modal
-  const [selectedVisit, setSelectedVisit] = useState<any | null>(null);
+  const [selectedVisit, setSelectedVisit] = useState<Visit | null>(null);
   const [newStatus, setNewStatus] = useState<string>('In Treatment');
-  const [diagnosisText, setDiagnosisText] = useState<string>('');
+  const [newDiagnosis, setNewDiagnosis] = useState<string>('');
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
 
-  const filteredVisits = visits.filter(
-    (v) =>
-      v.patientId.includes(searchTerm) ||
-      (v.patientName && v.patientName.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      v.chiefComplaint.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      v.diagnosis.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredVisits = visits.filter((v) => {
+    const q = searchTerm.toLowerCase();
+    const matchesSearch =
+      v.patientId.toLowerCase().includes(q) ||
+      (v.patientName && v.patientName.toLowerCase().includes(q)) ||
+      (v.chiefComplaint || '').toLowerCase().includes(q) ||
+      (v.diagnosis || '').toLowerCase().includes(q);
+
+    const normStatus = (v.status || '').toLowerCase();
+    const matchesStatus =
+      statusFilter === 'all' ||
+      (statusFilter === 'waiting' && normStatus.includes('waiting')) ||
+      (statusFilter === 'treatment' && normStatus.includes('treatment')) ||
+      (statusFilter === 'admitted' && normStatus.includes('admit')) ||
+      (statusFilter === 'discharged' && (normStatus.includes('discharge') || normStatus.includes('complete')));
+
+    return matchesSearch && matchesStatus;
+  });
 
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!vPatientId || !vComplaint) return;
+    if (!canRecordVisit) {
+      addToast('error', 'Access Denied', 'Your role cannot record new patient visits.');
+      return;
+    }
+    if (!vPatientId || !vComplaint.trim()) return;
     setIsSubmitting(true);
     const res = await addVisit({
       patientId: vPatientId,
       triageLevel: parseInt(vTriage, 10) || 3,
-      chiefComplaint: vComplaint,
+      chiefComplaint: vComplaint.trim(),
       admitToEmergencyQueue: vAdmitQueue,
       arrivalTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     });
     setIsSubmitting(false);
     if (res) {
+      setVPatientId('');
       setVComplaint('');
       setShowAddModal(false);
     }
@@ -60,11 +92,23 @@ export const VisitsPage: React.FC = () => {
 
   const handleUpdateStatusSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canUpdateVisit) {
+      addToast('error', 'Access Denied', 'Your role cannot update visit status, diagnosis, or discharge.');
+      return;
+    }
     if (!selectedVisit) return;
     setIsUpdatingStatus(true);
-    await updateVisitStatus(selectedVisit.patientId, selectedVisit.visitId, newStatus, diagnosisText);
+    const ok = await updateVisitStatus(
+      selectedVisit.patientId,
+      selectedVisit.visitId,
+      newStatus,
+      newDiagnosis.trim() || undefined
+    );
     setIsUpdatingStatus(false);
-    setSelectedVisit(null);
+    if (ok) {
+      setSelectedVisit(null);
+      setNewDiagnosis('');
+    }
   };
 
   return (
@@ -72,76 +116,106 @@ export const VisitsPage: React.FC = () => {
       {/* Page Header */}
       <div className="content-card" style={{ padding: '24px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '10px',
-                  backgroundColor: '#F3E8FF',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <History size={20} color="#8B5CF6" />
-              </div>
-              <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: '#0F172A', margin: 0 }}>
-                Patient Visit History
-              </h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div className="card-icon-wrapper icon-purple" style={{ width: '40px', height: '40px' }}>
+              <History size={20} strokeWidth={1.8} />
             </div>
-            <p style={{ color: '#64748B', fontSize: '0.875rem', marginTop: '6px', margin: 0 }}>
-              Each patient has a dedicated Singly Linked List preserving chronological visits, complaints, triage, and diagnoses.
-            </p>
+            <div>
+              <h1 className="page-title">Patient Visit History</h1>
+              <p className="card-subtitle" style={{ marginTop: '4px' }}>
+                {selectedHospital ? `${selectedHospital.name} · ` : ''}
+                Dedicated Singly Linked List per patient preserving chronological clinical arrivals, triage levels, and outcomes.
+              </p>
+            </div>
           </div>
 
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="btn-primary"
-            style={{ padding: '10px 18px', fontSize: '0.875rem' }}
-          >
-            <PlusCircle size={16} />
-            <span>Record New Visit</span>
-          </button>
+          {canRecordVisit && (
+            <button
+              type="button"
+              onClick={() => setShowAddModal(true)}
+              disabled={!selectedHospitalId}
+              className="btn-primary"
+              style={{ padding: '10px 18px', fontSize: '0.85rem' }}
+            >
+              <PlusCircle size={15} />
+              <span>Record New Visit</span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* Visits Table Card */}
-      <div className="content-card">
-        {/* Search */}
-        <div style={{ padding: '16px 20px', borderBottom: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div style={{ position: 'relative', maxWidth: '340px', width: '100%' }}>
-            <Search
-              size={16}
-              color="#94A3B8"
-              style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }}
-            />
-            <input
-              type="text"
-              placeholder="Search by patient ID, name, or diagnosis..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="form-input"
-              style={{ paddingLeft: '34px', fontSize: '0.8125rem' }}
-            />
+      <div className="content-card" style={{ padding: 0 }}>
+        {/* Search & Status Filter */}
+        <div
+          style={{
+            padding: '16px 22px',
+            borderBottom: '1px solid var(--border-subtle)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', flex: 1 }}>
+            <div style={{ position: 'relative', maxWidth: '320px', width: '100%' }}>
+              <Search
+                size={15}
+                style={{
+                  position: 'absolute',
+                  left: '11px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--text-subtle)',
+                }}
+              />
+              <input
+                type="text"
+                placeholder="Search by patient, complaint, or diagnosis..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="form-input"
+                style={{ paddingLeft: '34px', fontSize: '0.82rem' }}
+              />
+            </div>
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+              Showing <strong style={{ color: 'var(--text-main)' }}>{filteredVisits.length}</strong> visit(s)
+            </span>
           </div>
-          <span style={{ fontSize: '0.8125rem', color: '#64748B' }}>
-            Showing {filteredVisits.length} recorded visit(s)
-          </span>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            <Filter size={14} style={{ color: 'var(--text-muted)', marginRight: '2px' }} />
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'waiting', label: 'Waiting' },
+              { id: 'treatment', label: 'In Treatment' },
+              { id: 'admitted', label: 'Admitted' },
+              { id: 'discharged', label: 'Discharged' },
+            ].map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setStatusFilter(st.id)}
+                className={`filter-pill ${statusFilter === st.id ? 'active' : ''}`}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Table */}
-        <div className="smarter-table-wrapper">
+        <div className="smarter-table-wrapper" style={{ padding: '0 8px 8px 8px' }}>
           <table className="smarter-table">
             <thead>
               <tr>
                 <th>Visit ID</th>
                 <th>Patient</th>
-                <th>Arrival Time</th>
+                <th>Arrival</th>
                 <th>Triage</th>
                 <th>Chief Complaint</th>
-                <th>Diagnosis</th>
+                <th>Clinical Notes / Diagnosis</th>
                 <th>Status</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
@@ -150,47 +224,44 @@ export const VisitsPage: React.FC = () => {
               {filteredVisits.map((v) => (
                 <tr key={v.visitId}>
                   <td>
-                    <span
-                      style={{
-                        fontFamily: 'monospace',
-                        fontSize: '0.8125rem',
-                        fontWeight: 600,
-                        color: '#64748B',
-                      }}
-                    >
-                      {v.visitId}
-                    </span>
+                    <span className="id-chip">{v.visitId}</span>
                   </td>
                   <td>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <User size={14} color="#94A3B8" />
+                      <User size={14} style={{ color: 'var(--text-subtle)', flexShrink: 0 }} />
                       <div>
-                        <div style={{ fontWeight: 600, color: '#0F172A', fontSize: '0.875rem' }}>
+                        <div style={{ fontWeight: 600, color: 'var(--text-main)', fontSize: '0.84rem' }}>
                           {v.patientName || `Patient ${v.patientId}`}
                         </div>
-                        <div style={{ fontSize: '0.6875rem', color: '#64748B', fontFamily: 'monospace' }}>
+                        <div className="font-mono" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
                           ID: {v.patientId}
                         </div>
                       </div>
                     </div>
                   </td>
                   <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.8125rem', color: '#64748B' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                       <Clock size={13} />
-                      <span>{v.arrivalTime || 'N/A'}</span>
+                      <span>{v.arrivalTime || 'Recorded'}</span>
                     </div>
                   </td>
                   <td>
                     <TriageBadge level={v.triageLevel} showSeverity={false} />
                   </td>
                   <td>
-                    <span style={{ fontSize: '0.8125rem', color: '#334155', maxWidth: '200px', display: 'inline-block' }}>
+                    <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', maxWidth: '220px', display: 'inline-block' }}>
                       {v.chiefComplaint}
                     </span>
                   </td>
                   <td>
-                    <span style={{ fontSize: '0.8125rem', color: '#64748B', fontStyle: v.diagnosis ? 'normal' : 'italic' }}>
-                      {v.diagnosis || 'Pending examination'}
+                    <span
+                      style={{
+                        fontSize: '0.8rem',
+                        color: v.diagnosis ? 'var(--text-secondary)' : 'var(--text-subtle)',
+                        fontStyle: v.diagnosis ? 'normal' : 'italic',
+                      }}
+                    >
+                      {v.diagnosis || 'Pending evaluation'}
                     </span>
                   </td>
                   <td>
@@ -198,18 +269,23 @@ export const VisitsPage: React.FC = () => {
                   </td>
                   <td>
                     <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                      <button
-                        onClick={() => {
-                          setSelectedVisit(v);
-                          setNewStatus(v.status);
-                          setDiagnosisText(v.diagnosis || '');
-                        }}
-                        className="btn-secondary"
-                        style={{ padding: '4px 10px', fontSize: '0.75rem' }}
-                      >
-                        <Activity size={12} />
-                        <span>Update Status</span>
-                      </button>
+                      {canUpdateVisit ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedVisit(v);
+                            setNewStatus(v.status === 'Completed' ? 'Discharged' : v.status);
+                            setNewDiagnosis(v.diagnosis || '');
+                          }}
+                          className="btn-secondary"
+                          style={{ padding: '5px 11px', fontSize: '0.76rem' }}
+                        >
+                          <Activity size={12} />
+                          <span>Update Status</span>
+                        </button>
+                      ) : (
+                        <span style={{ fontSize: '0.74rem', color: 'var(--text-subtle)' }}>View-only</span>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -217,8 +293,10 @@ export const VisitsPage: React.FC = () => {
 
               {filteredVisits.length === 0 && (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '36px 16px', color: '#64748B' }}>
-                    No visit records found in patient linked lists.
+                  <td colSpan={8} style={{ textAlign: 'center', padding: '40px 16px', color: 'var(--text-muted)' }}>
+                    {visits.length === 0
+                      ? 'No clinical visits recorded in patient linked lists yet.'
+                      : 'No visit records match your search or filter.'}
                   </td>
                 </tr>
               )}
@@ -234,12 +312,17 @@ export const VisitsPage: React.FC = () => {
         title="Record New Patient Visit"
         subtitle="Appends to the patient's custom singly linked list"
       >
-        <form onSubmit={handleAddSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <form onSubmit={handleAddSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '13px' }}>
+          {patients.length === 0 && (
+            <div className="surface-inset" style={{ fontSize: '0.8rem', color: 'var(--warning)' }}>
+              No registered patients found. Register a patient before recording a visit.
+            </div>
+          )}
+
           <div>
-            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-              Patient *
-            </label>
+            <label className="form-label" htmlFor="visit-add-patient">Patient *</label>
             <select
+              id="visit-add-patient"
               value={vPatientId}
               onChange={(e) => setVPatientId(e.target.value)}
               className="form-input"
@@ -255,10 +338,9 @@ export const VisitsPage: React.FC = () => {
           </div>
 
           <div>
-            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-              Triage Level *
-            </label>
+            <label className="form-label" htmlFor="visit-add-triage">Triage Level *</label>
             <select
+              id="visit-add-triage"
               value={vTriage}
               onChange={(e) => setVTriage(e.target.value)}
               className="form-input"
@@ -272,10 +354,9 @@ export const VisitsPage: React.FC = () => {
           </div>
 
           <div>
-            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-              Chief Complaint *
-            </label>
+            <label className="form-label" htmlFor="visit-add-complaint">Chief Complaint *</label>
             <textarea
+              id="visit-add-complaint"
               required
               rows={3}
               placeholder="e.g. High fever, shortness of breath..."
@@ -285,20 +366,20 @@ export const VisitsPage: React.FC = () => {
             />
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px' }}>
             <input
               type="checkbox"
               id="visitAdmitQueue"
               checked={vAdmitQueue}
               onChange={(e) => setVAdmitQueue(e.target.checked)}
-              style={{ width: '16px', height: '16px', accentColor: '#2563EB', cursor: 'pointer' }}
+              style={{ width: '16px', height: '16px', accentColor: 'var(--accent)', cursor: 'pointer' }}
             />
-            <label htmlFor="visitAdmitQueue" style={{ fontSize: '0.8125rem', color: '#1E293B', cursor: 'pointer' }}>
+            <label htmlFor="visitAdmitQueue" style={{ fontSize: '0.82rem', color: 'var(--text-main)', cursor: 'pointer' }}>
               Enqueue into Min-Heap Emergency Queue
             </label>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '14px' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
             <button
               type="button"
               onClick={() => setShowAddModal(false)}
@@ -308,7 +389,7 @@ export const VisitsPage: React.FC = () => {
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || patients.length === 0}
               className="btn-primary"
             >
               {isSubmitting ? 'Recording...' : 'Record Visit'}
@@ -321,59 +402,70 @@ export const VisitsPage: React.FC = () => {
       <Modal
         isOpen={selectedVisit !== null}
         onClose={() => setSelectedVisit(null)}
-        title="Update Visit Status & Diagnosis"
-        subtitle={`Visit ${selectedVisit?.visitId} (Patient: ${selectedVisit?.patientId})`}
+        title="Update Clinical Visit Status"
+        subtitle={selectedVisit ? `Visit ${selectedVisit.visitId} · Patient ${selectedVisit.patientId}` : undefined}
       >
-        <form onSubmit={handleUpdateStatusSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div>
-            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-              Clinical Status
-            </label>
-            <select
-              value={newStatus}
-              onChange={(e) => setNewStatus(e.target.value)}
-              className="form-input"
-            >
-              <option value="Waiting">Waiting</option>
-              <option value="In Treatment">In Treatment</option>
-              <option value="Admitted">Admitted</option>
-              <option value="Completed">Completed</option>
-              <option value="Discharged">Discharged</option>
-            </select>
-          </div>
+        {selectedVisit && (
+          <form onSubmit={handleUpdateStatusSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div className="surface-inset" style={{ fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div>
+                <span style={{ color: 'var(--text-muted)' }}>Chief Complaint: </span>
+                <strong style={{ color: 'var(--text-main)' }}>{selectedVisit.chiefComplaint}</strong>
+              </div>
+              {selectedVisit.diagnosis && (
+                <div>
+                  <span style={{ color: 'var(--text-muted)' }}>Recorded Evaluation: </span>
+                  <span style={{ color: 'var(--text-secondary)' }}>{selectedVisit.diagnosis}</span>
+                </div>
+              )}
+            </div>
 
-          <div>
-            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-              Physician Diagnosis / Notes
-            </label>
-            <textarea
-              rows={3}
-              placeholder="e.g. Acute bronchitis, prescribed antibiotics and inhaler."
-              value={diagnosisText}
-              onChange={(e) => setDiagnosisText(e.target.value)}
-              className="form-input"
-            />
-          </div>
+            <div>
+              <label className="form-label" htmlFor="visit-status-select">Clinical Status Transition</label>
+              <select
+                id="visit-status-select"
+                value={newStatus}
+                onChange={(e) => setNewStatus(e.target.value)}
+                className="form-input"
+              >
+                <option value="Waiting">Waiting</option>
+                <option value="In Treatment">In Treatment</option>
+                <option value="Admitted">Admitted</option>
+                <option value="Discharged">Discharged</option>
+              </select>
+            </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
-            <button
-              type="button"
-              onClick={() => setSelectedVisit(null)}
-              className="btn-secondary"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isUpdatingStatus}
-              className="btn-primary"
-            >
-              {isUpdatingStatus ? 'Saving...' : 'Save Updates'}
-            </button>
-          </div>
-        </form>
+            <div>
+              <label className="form-label" htmlFor="visit-diagnosis-input">Diagnosis &amp; Clinical Notes</label>
+              <textarea
+                id="visit-diagnosis-input"
+                rows={3}
+                placeholder="Enter diagnosis or clinical discharge notes..."
+                value={newDiagnosis}
+                onChange={(e) => setNewDiagnosis(e.target.value)}
+                className="form-input"
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
+              <button
+                type="button"
+                onClick={() => setSelectedVisit(null)}
+                className="btn-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isUpdatingStatus}
+                className="btn-primary"
+              >
+                {isUpdatingStatus ? 'Saving...' : 'Update Status'}
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );
 };
-

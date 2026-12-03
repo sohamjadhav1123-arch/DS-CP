@@ -1,102 +1,117 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
-import { Building2, Users, AlertTriangle, BedDouble, History, CheckCircle2 } from 'lucide-react';
+import { Building2, Users, AlertTriangle, BedDouble, History, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export const HospitalOverviewCard: React.FC = () => {
-  const { selectedHospital, stats, patients, queue, visits } = useApp();
+  const { selectedHospital, stats, patients, queue, visits, isConnected } = useApp();
 
   const registeredPatients = stats?.registeredPatientCount ?? patients.length;
   const activeQueue = stats?.activeQueueSize ?? queue.length;
-  const inTreatment = stats?.inTreatmentVisits ?? visits.filter((v) => v.status === 'In Treatment').length;
+  const inTreatment =
+    stats?.inTreatmentVisits ??
+    visits.filter((v) => v.status === 'In Treatment' || (v.status as string) === 'InTreatment').length;
   const totalVisits = stats?.totalVisitsRecorded ?? visits.length;
-
-  const hospitalName = selectedHospital?.name || 'CityCare Hospital';
-  const hospitalId = selectedHospital?.hospitalId || '101';
-  const hospitalCity = selectedHospital?.city || 'Pune';
 
   return (
     <div className="content-card">
       {/* Header */}
-      <div className="card-header" style={{ marginBottom: '14px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Building2 size={18} color="#2563EB" />
-          <h2 className="card-title">Hospital Overview</h2>
+      <div className="card-header" style={{ marginBottom: '16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+          <Building2 size={18} style={{ color: 'var(--gold)' }} />
+          <h2 className="card-title">Facility Overview</h2>
         </div>
         <span
+          className="status-badge"
           style={{
-            fontSize: '0.6875rem',
-            fontWeight: 600,
-            color: '#059669',
-            backgroundColor: '#D1FAE5',
-            padding: '2px 8px',
-            borderRadius: '10px',
+            backgroundColor: isConnected ? 'var(--sage-soft)' : 'var(--danger-soft)',
+            color: isConnected ? 'var(--sage)' : 'var(--danger)',
+            borderColor: isConnected ? 'var(--sage-border)' : 'var(--danger-border)',
           }}
         >
-          Online
+          {isConnected ? 'Online' : 'Offline'}
         </span>
       </div>
 
-      {/* Hospital Banner Info */}
-      <div style={{ display: 'flex', gap: '14px', alignItems: 'center', marginBottom: '18px' }}>
-        <div
-          style={{
-            width: '68px',
-            height: '68px',
-            borderRadius: '10px',
-            backgroundColor: '#0F172A',
-            backgroundImage:
-              'url("https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?auto=format&fit=crop&w=160&q=80")',
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
-            flexShrink: 0,
-          }}
-        />
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div style={{ fontWeight: 700, fontSize: '0.9375rem', color: '#0F172A', lineHeight: 1.2 }}>
-            {hospitalName}
+      {/* Selected Hospital Crest */}
+      {selectedHospital ? (
+        <div style={{ display: 'flex', gap: '14px', alignItems: 'center', marginBottom: '18px' }}>
+          <div
+            style={{
+              width: '56px',
+              height: '56px',
+              borderRadius: '12px',
+              background: 'linear-gradient(145deg, #151E28 0%, #223042 100%)',
+              border: '1px solid rgba(200, 168, 112, 0.35)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#DFC496',
+              flexShrink: 0,
+            }}
+          >
+            <Building2 size={24} strokeWidth={1.6} />
           </div>
-          <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '2px' }}>
-            ID: {hospitalId}
-          </div>
-          <div style={{ fontSize: '0.75rem', color: '#94A3B8', marginTop: '2px' }}>
-            123 Health Lane, {hospitalCity}
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div
+              className="font-serif"
+              style={{ fontWeight: 600, fontSize: '1.2rem', color: 'var(--text-main)', lineHeight: 1.15 }}
+            >
+              {selectedHospital.name}
+            </div>
+            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '3px' }}>
+              {selectedHospital.city} · <span className="font-mono">ID {selectedHospital.hospitalId}</span>
+            </div>
+            <div style={{ fontSize: '0.74rem', color: 'var(--gold)', fontWeight: 600, marginTop: '2px' }}>
+              {selectedHospital.totalEmergencyBeds} Emergency Beds
+            </div>
           </div>
         </div>
-      </div>
+      ) : (
+        <div className="surface-inset" style={{ marginBottom: '18px', fontSize: '0.82rem', color: 'var(--text-muted)', textAlign: 'center' }}>
+          No medical center currently selected.
+        </div>
+      )}
 
       {/* Metric List */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.8125rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#475569' }}>
-            <Users size={15} color="#64748B" />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '11px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.83rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)' }}>
+            <Users size={15} style={{ color: 'var(--text-muted)' }} />
             <span>Registered Patients</span>
           </div>
-          <span style={{ fontWeight: 700, color: '#0F172A' }}>{registeredPatients}</span>
+          <span className="font-mono tabular-nums" style={{ fontWeight: 600, color: 'var(--text-main)' }}>
+            {registeredPatients}
+          </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.8125rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#475569' }}>
-            <AlertTriangle size={15} color="#EF4444" />
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.83rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)' }}>
+            <AlertTriangle size={15} style={{ color: 'var(--danger)' }} />
             <span>Active Queue</span>
           </div>
-          <span style={{ fontWeight: 700, color: '#EF4444' }}>{activeQueue}</span>
+          <span className="font-mono tabular-nums" style={{ fontWeight: 600, color: 'var(--danger)' }}>
+            {activeQueue}
+          </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.8125rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#475569' }}>
-            <BedDouble size={15} color="#16A34A" />
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.83rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)' }}>
+            <BedDouble size={15} style={{ color: 'var(--sage)' }} />
             <span>In Treatment</span>
           </div>
-          <span style={{ fontWeight: 700, color: '#16A34A' }}>{inTreatment}</span>
+          <span className="font-mono tabular-nums" style={{ fontWeight: 600, color: 'var(--sage)' }}>
+            {inTreatment}
+          </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.8125rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#475569' }}>
-            <History size={15} color="#64748B" />
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.83rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)' }}>
+            <History size={15} style={{ color: 'var(--text-muted)' }} />
             <span>Total Visits</span>
           </div>
-          <span style={{ fontWeight: 700, color: '#0F172A' }}>{totalVisits}</span>
+          <span className="font-mono tabular-nums" style={{ fontWeight: 600, color: 'var(--text-main)' }}>
+            {totalVisits}
+          </span>
         </div>
       </div>
 
@@ -105,9 +120,9 @@ export const HospitalOverviewCard: React.FC = () => {
         style={{
           marginTop: '18px',
           padding: '12px 14px',
-          backgroundColor: '#F0FDF4',
+          backgroundColor: isConnected ? 'var(--sage-soft)' : 'var(--danger-soft)',
           borderRadius: '10px',
-          border: '1px solid #DCFCE7',
+          border: `1px solid ${isConnected ? 'var(--sage-border)' : 'var(--danger-border)'}`,
           display: 'flex',
           alignItems: 'center',
           gap: '10px',
@@ -118,25 +133,25 @@ export const HospitalOverviewCard: React.FC = () => {
             width: '28px',
             height: '28px',
             borderRadius: '50%',
-            backgroundColor: '#DCFCE7',
+            backgroundColor: 'var(--bg-surface)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             flexShrink: 0,
+            color: isConnected ? 'var(--sage)' : 'var(--danger)',
           }}
         >
-          <CheckCircle2 size={16} color="#16A34A" />
+          {isConnected ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />}
         </div>
         <div>
-          <div style={{ fontSize: '0.8125rem', fontWeight: 700, color: '#166534' }}>
-            System Status
+          <div style={{ fontSize: '0.8rem', fontWeight: 700, color: isConnected ? 'var(--sage)' : 'var(--danger)' }}>
+            Engine Telemetry
           </div>
-          <div style={{ fontSize: '0.75rem', color: '#15803D', marginTop: '1px' }}>
-            • All systems operational
+          <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', marginTop: '1px' }}>
+            {isConnected ? 'SQLite & C++17 data structures synchronized' : 'REST API offline · data shown from last sync'}
           </div>
         </div>
       </div>
     </div>
   );
 };
-

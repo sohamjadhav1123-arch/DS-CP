@@ -31,7 +31,7 @@ export const Modal: React.FC<ModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
       <div
         className="modal-content"
         style={{ maxWidth }}
@@ -39,27 +39,21 @@ export const Modal: React.FC<ModalProps> = ({
       >
         <div className="modal-header">
           <div>
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#0F172A', margin: 0 }}>
-              {title}
-            </h3>
-            {subtitle && (
-              <p style={{ fontSize: '0.8125rem', color: '#64748B', marginTop: '3px', margin: 0 }}>
-                {subtitle}
-              </p>
-            )}
+            <h3 className="modal-title">{title}</h3>
+            {subtitle && <p className="modal-subtitle">{subtitle}</p>}
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="action-icon-btn"
-            style={{ borderRadius: '50%', padding: '6px' }}
+            style={{ borderRadius: '50%', width: '32px', height: '32px', flexShrink: 0 }}
             aria-label="Close modal"
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
-        <div style={{ marginTop: '16px' }}>{children}</div>
+        <div style={{ marginTop: '18px' }}>{children}</div>
       </div>
     </div>
   );
 };
-

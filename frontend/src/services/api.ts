@@ -116,6 +116,16 @@ class ApiService {
     });
   }
 
+  public async deletePatient(
+    hospitalId: string,
+    patientId: string
+  ): Promise<{ hospitalId: string; patientId: string; deleted: boolean }> {
+    return this.request<{ hospitalId: string; patientId: string; deleted: boolean }>(
+      `/hospitals/${encodeURIComponent(hospitalId)}/patients/${encodeURIComponent(patientId)}`,
+      { method: 'DELETE' }
+    );
+  }
+
   // Emergency Queue
   public async getQueue(hospitalId: string): Promise<QueueEntry[]> {
     return this.request<QueueEntry[]>(`/hospitals/${encodeURIComponent(hospitalId)}/queue`);

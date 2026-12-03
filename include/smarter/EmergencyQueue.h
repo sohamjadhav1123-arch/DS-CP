@@ -120,6 +120,13 @@ public:
     bool updateTriageLevel(const std::string& patientId, int newTriageLevel);
 
     /**
+     * @brief Removes a specific patient from the emergency queue and restores heap property.
+     * @param patientId Patient ID to remove
+     * @return true if patient was found and removed; false otherwise.
+     */
+    bool removePatient(const std::string& patientId);
+
+    /**
      * @brief Returns a copy of all queue entries sorted in strict priority order.
      */
     std::vector<QueueEntry> getSortedEntries() const;

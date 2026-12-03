@@ -1,4 +1,5 @@
 import React from 'react';
+import { useNavigate } from 'react-router';
 import { useApp } from '../context/AppContext';
 import { WelcomeBanner } from '../components/layout/WelcomeBanner';
 import { SummaryCards } from '../components/dashboard/SummaryCards';
@@ -17,55 +18,36 @@ export const DashboardPage: React.FC = () => {
     refreshAll,
     isRefreshing,
     lastErrorMessage,
-    setActiveTab,
   } = useApp();
+  const navigate = useNavigate();
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', width: '100%' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '22px', width: '100%' }}>
       {/* Backend Disconnected Notice Banner if server is unreachable */}
       {!isConnected && !isInitialLoading && (
-        <div
-          style={{
-            backgroundColor: '#FEF2F2',
-            border: '1px solid #FEE2E2',
-            borderRadius: '12px',
-            padding: '14px 18px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '12px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div className="offline-banner" role="alert">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                backgroundColor: '#FEE2E2',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
+              className="card-icon-wrapper icon-danger"
+              style={{ width: '36px', height: '36px', border: 'none' }}
             >
-              <AlertCircle size={18} color="#EF4444" />
+              <AlertCircle size={18} />
             </div>
             <div>
-              <div style={{ fontWeight: 700, fontSize: '0.875rem', color: '#991B1B' }}>
+              <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--danger)' }}>
                 Backend REST API Server Offline
               </div>
-              <div style={{ fontSize: '0.75rem', color: '#B91C1C', marginTop: '2px' }}>
-                {lastErrorMessage || 'Cannot connect to C++ backend at http://127.0.0.1:8080/api/v1. Launch smarter_server.exe to connect.'}
+              <div style={{ fontSize: '0.77rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                {lastErrorMessage || 'Cannot reach http://127.0.0.1:8080/api/v1. Launch smarter_server.exe to resume live clinical syncing.'}
               </div>
             </div>
           </div>
           <button
-            onClick={refreshAll}
+            type="button"
+            onClick={() => void refreshAll()}
             disabled={isRefreshing}
             className="btn-secondary"
-            style={{ fontSize: '0.8125rem', padding: '6px 14px' }}
+            style={{ fontSize: '0.8125rem', padding: '7px 14px' }}
           >
             <RefreshCw size={14} className={isRefreshing ? 'animate-spin' : ''} />
             <span>Retry Connection</span>
@@ -75,57 +57,58 @@ export const DashboardPage: React.FC = () => {
 
       {/* Zero Hospitals State if database is empty */}
       {isConnected && hospitals.length === 0 && !isInitialLoading && (
-        <div
-          style={{
-            backgroundColor: '#EFF6FF',
-            border: '1px solid #DBEAFE',
-            borderRadius: '12px',
-            padding: '16px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '12px',
-          }}
-        >
+        <div className="notice-banner">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <Server size={20} color="#2563EB" />
+            <Server size={20} style={{ color: 'var(--info)' }} />
             <div>
-              <div style={{ fontWeight: 700, fontSize: '0.875rem', color: '#1E40AF' }}>
-                No Hospitals Registered in SQLite Persistence
+              <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--info)' }}>
+                No Medical Centers Registered
               </div>
-              <div style={{ fontSize: '0.75rem', color: '#3B82F6', marginTop: '2px' }}>
-                Initialize your primary healthcare facility to activate the Min-Heap queue and patient registry.
+              <div style={{ fontSize: '0.77rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                Create your first hospital facility to initialize its Emergency Min-Heap and Patient Registry.
               </div>
             </div>
           </div>
           <button
-            onClick={() => setActiveTab('hospitals')}
+            type="button"
+            onClick={() => navigate('/hospitals')}
             className="btn-primary"
-            style={{ fontSize: '0.8125rem', padding: '6px 14px' }}
+            style={{ fontSize: '0.8125rem', padding: '7px 14px' }}
           >
             <Plus size={14} />
-            <span>Create Hospital Facility</span>
+            <span>Add Medical Center</span>
           </button>
         </div>
       )}
 
-      {/* 1. Welcome Banner */}
+      {/* 1. Editorial Welcome Banner */}
       <WelcomeBanner />
 
-      {/* 2. Top Summary Metric Cards */}
-      <SummaryCards />
+      {/* 2. Top Summary Metric Cards (with skeleton loader on initial fetch) */}
+      {isInitialLoading ? (
+        <div className="grid-summary-cards" aria-busy="true" aria-label="Loading clinical metrics">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="content-card" style={{ padding: '20px' }}>
+              <div className="skeleton" style={{ height: '14px', width: '48%', marginBottom: '12px' }} />
+              <div className="skeleton" style={{ height: '30px', width: '36%', marginBottom: '10px' }} />
+              <div className="skeleton" style={{ height: '12px', width: '65%' }} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <SummaryCards />
+      )}
 
-      {/* 3. Main Dashboard Grid */}
+      {/* 3. Main Dashboard Split Grid */}
       <div className="grid-dashboard-main">
-        {/* Left Column (Tables) */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        {/* Left Column (Clinical Tables) */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '22px', minWidth: 0 }}>
           <EmergencyQueueTable limit={5} showViewAll={true} />
           <RecentPatientsTable limit={4} showViewAll={true} />
         </div>
 
-        {/* Right Column (Widgets) */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        {/* Right Column (Facility, Distribution, Concierge Actions) */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '22px', minWidth: 0 }}>
           <HospitalOverviewCard />
           <PatientDistributionChart />
           <QuickActionsCard />

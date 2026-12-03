@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { Hospital, Patient, QueueEntry, Visit, HospitalStats, HealthStatus } from '../types/api';
 import { api } from '../services/api';
+import { useAuth } from '../auth/AuthContext';
 
 export type NavigationTab = 'dashboard' | 'queue' | 'patients' | 'visits' | 'hospitals' | 'reports' | 'settings';
 
@@ -39,6 +40,7 @@ interface AppContextType {
   updateTriage: (patientId: string, level: number) => Promise<boolean>;
   updateVisitStatus: (patientId: string, visitId: string, status: string, diagnosis?: string) => Promise<boolean>;
   addPatient: (data: { patientId: string; name: string; age: number; gender: string; bloodGroup: string; contactPhone: string }) => Promise<Patient | null>;
+  deletePatient: (patientId: string) => Promise<boolean>;
   addVisit: (data: { patientId: string; triageLevel: number; chiefComplaint: string; admitToEmergencyQueue?: boolean; arrivalTime?: string }) => Promise<Visit | null>;
   addHospital: (data: { hospitalId: string; name: string; city: string; totalEmergencyBeds: number }) => Promise<Hospital | null>;
 
@@ -52,9 +54,26 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<NavigationTab>('dashboard');
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
-  const [selectedHospitalId, setSelectedHospitalId] = useState<string>('');
+  const [selectedHospitalId, setSelectedHospitalIdState] = useState<string>(() => user?.hospitalId || '');
+
+  const setSelectedHospitalId = useCallback(
+    (id: string) => {
+      if (user?.hospitalId && id !== user.hospitalId) {
+        return;
+      }
+      setSelectedHospitalIdState(id);
+    },
+    [user?.hospitalId]
+  );
+
+  useEffect(() => {
+    if (user?.hospitalId) {
+      setSelectedHospitalIdState(user.hospitalId);
+    }
+  }, [user?.hospitalId]);
   const [queue, setQueue] = useState<QueueEntry[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [visits, setVisits] = useState<Visit[]>([]);
@@ -90,7 +109,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (Array.isArray(list)) {
         setHospitals(list);
         if (list.length > 0) {
-          setSelectedHospitalId((curr) => {
+          setSelectedHospitalIdState((curr) => {
+            if (user?.hospitalId) {
+              return user.hospitalId;
+            }
             if (!curr || !list.some((item) => item.hospitalId === curr)) {
               return list[0].hospitalId;
             }
@@ -103,7 +125,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setIsConnected(false);
       setLastErrorMessage(err.message || 'Cannot connect to C++ backend at http://127.0.0.1:8080/api/v1');
     }
-  }, []);
+  }, [user?.hospitalId]);
 
   // Refresh current hospital's data (Queue, Patients, Visits, Stats)
   const refreshHospitalData = useCallback(async (hId: string) => {
@@ -248,6 +270,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   };
 
+  const deletePatient = async (patientId: string): Promise<boolean> => {
+    if (!selectedHospitalId) return false;
+    try {
+      await api.deletePatient(selectedHospitalId, patientId);
+      addToast('success', 'Patient Deleted', `Patient ${patientId} and associated records removed.`);
+      await refreshHospitalData(selectedHospitalId);
+      return true;
+    } catch (err: any) {
+      addToast('error', 'Deletion Failed', err.message);
+      return false;
+    }
+  };
+
   const addVisit = async (data: {
     patientId: string;
     triageLevel: number;
@@ -311,6 +346,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         updateTriage,
         updateVisitStatus,
         addPatient,
+        deletePatient,
         addVisit,
         addHospital,
         toasts,

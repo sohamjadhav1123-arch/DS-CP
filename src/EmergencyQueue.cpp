@@ -171,6 +171,36 @@ bool EmergencyQueue::updateTriageLevel(const std::string& patientId, int newTria
     return true;
 }
 
+bool EmergencyQueue::removePatient(const std::string& patientId) {
+    size_t targetIdx = heap_.size();
+    for (size_t i = 0; i < heap_.size(); ++i) {
+        if (heap_[i].patientId == patientId) {
+            targetIdx = i;
+            break;
+        }
+    }
+
+    if (targetIdx == heap_.size()) {
+        return false;
+    }
+
+    if (targetIdx == heap_.size() - 1) {
+        heap_.pop_back();
+        return true;
+    }
+
+    heap_[targetIdx] = std::move(heap_.back());
+    heap_.pop_back();
+
+    if (targetIdx > 0 && heap_[targetIdx].hasHigherPriorityThan(heap_[parent(targetIdx)])) {
+        heapifyUp(targetIdx);
+    } else {
+        heapifyDown(targetIdx);
+    }
+
+    return true;
+}
+
 bool EmergencyQueue::isEmpty() const {
     return heap_.empty();
 }

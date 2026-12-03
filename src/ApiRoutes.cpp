@@ -53,6 +53,10 @@ void ApiRoutes::registerRoutes(httplib::Server& server,
         dispatch(req, res, system, systemMutex, allowedOrigin);
     });
 
+    server.Delete(R"(/api/.*)", [&system, &systemMutex, allowedOrigin](const httplib::Request& req, httplib::Response& res) {
+        dispatch(req, res, system, systemMutex, allowedOrigin);
+    });
+
     server.Options(R"(/api/.*)", [allowedOrigin](const httplib::Request&, httplib::Response& res) {
         applyCors(res, allowedOrigin);
         res.status = 204;
@@ -644,6 +648,40 @@ void ApiRoutes::dispatch(const httplib::Request& req,
                 {"hospitalId", hospId},
                 {"visitId", visitId},
                 {"status", static_cast<int>(newStatus)}
+            };
+            sendJson(res, 200, makeSuccess(data), allowedOrigin);
+            return;
+        }
+    }
+
+    // ==========================================
+    // DELETE Endpoints
+    // ==========================================
+    if (req.method == "DELETE") {
+        // DELETE /api/v1/hospitals/{hospitalId}/patients/{patientId}
+        if (std::regex_match(req.path, match, std::regex(R"(/api/v1/hospitals/([^/]+)/patients/([^/]+))"))) {
+            std::string hospId = match[1].str();
+            std::string patId  = match[2].str();
+
+            std::lock_guard<std::mutex> lock(systemMutex);
+            if (!system.hasHospital(hospId)) {
+                sendJson(res, 404, makeError("HOSPITAL_NOT_FOUND", "Hospital '" + hospId + "' was not found."), allowedOrigin);
+                return;
+            }
+            if (!system.hasPatient(hospId, patId)) {
+                sendJson(res, 404, makeError("PATIENT_NOT_FOUND", "Patient (" + hospId + ", " + patId + ") was not found."), allowedOrigin);
+                return;
+            }
+
+            if (!system.deletePatient(hospId, patId)) {
+                sendJson(res, 500, makeError("DELETE_FAILED", "Failed to delete patient (" + hospId + ", " + patId + ")."), allowedOrigin);
+                return;
+            }
+
+            nlohmann::json data = {
+                {"hospitalId", hospId},
+                {"patientId", patId},
+                {"deleted", true}
             };
             sendJson(res, 200, makeSuccess(data), allowedOrigin);
             return;

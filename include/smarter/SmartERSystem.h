@@ -118,6 +118,8 @@ public:
                        const std::string& newBloodGroup,
                        const std::string& newPhone);
 
+    bool deletePatient(const std::string& hospitalId, const std::string& patientId);
+
     // ==========================================
     // 3. Emergency Queue (Min-Heap)
     // ==========================================

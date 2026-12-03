@@ -293,6 +293,37 @@ bool VisitHistory::removeVisit(const std::string& visitId) {
     return removeVisit(hospitalId_, patientId_, visitId);
 }
 
+size_t VisitHistory::removeVisitsForPatient(const std::string& hospitalId,
+                                            const std::string& patientId) {
+    size_t removed = 0;
+    VisitNode* curr = head_;
+    VisitNode* prev = nullptr;
+
+    while (curr != nullptr) {
+        if (curr->visit.getHospitalId() == hospitalId &&
+            curr->visit.getPatientId() == patientId) {
+            VisitNode* toDelete = curr;
+            if (prev == nullptr) {
+                head_ = curr->next;
+            } else {
+                prev->next = curr->next;
+            }
+            if (curr == tail_) {
+                tail_ = prev;
+            }
+            curr = curr->next;
+            delete toDelete;
+            --size_;
+            ++removed;
+        } else {
+            prev = curr;
+            curr = curr->next;
+        }
+    }
+
+    return removed;
+}
+
 void VisitHistory::clear() {
     VisitNode* curr = head_;
     while (curr != nullptr) {

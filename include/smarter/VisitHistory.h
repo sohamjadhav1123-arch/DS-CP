@@ -156,6 +156,13 @@ public:
     bool removeVisit(const std::string& visitId);
 
     /**
+     * @brief Removes all visits belonging to a specific patient at a hospital.
+     * @return Number of visit nodes removed.
+     */
+    size_t removeVisitsForPatient(const std::string& hospitalId,
+                                  const std::string& patientId);
+
+    /**
      * @brief Clears all visit nodes from the list and reclaims memory.
      */
     void clear();
