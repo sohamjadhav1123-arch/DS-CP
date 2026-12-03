@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../auth/AuthContext';
 import { Patient } from '../../types/api';
 import { StatusBadge } from '../common/StatusBadge';
 import { TriageBadge } from '../common/TriageBadge';
 import { Modal } from '../common/Modal';
+import { getPrescriptionStateLabel } from '../prescription/PrescriptionView';
 import { Users, ArrowRight, MoreVertical, Phone, Heart } from 'lucide-react';
 
 interface RecentPatientsTableProps {
@@ -18,7 +20,9 @@ export const RecentPatientsTable: React.FC<RecentPatientsTableProps> = ({
   limit = 4,
   showViewAll = true,
 }) => {
-  const { patients, visits } = useApp();
+  const { patients, visits, prescriptionSummaries, openPrescriptionModal, openPrescriptionView } = useApp();
+  const { user } = useAuth();
+  const canViewPrescriptionSummary = user?.role === 'Doctor' || user?.role === 'Triage Nurse';
   const navigate = useNavigate();
   const [inspectPatient, setInspectPatient] = useState<Patient | null>(null);
 
@@ -208,9 +212,38 @@ export const RecentPatientsTable: React.FC<RecentPatientsTableProps> = ({
                           {v.arrivalTime || 'Recorded'} · <span className="font-mono">{v.visitId}</span>
                         </div>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
                         <TriageBadge level={v.triageLevel} size="sm" />
                         <StatusBadge status={v.status} />
+                        {canViewPrescriptionSummary && (() => {
+                          const sum = prescriptionSummaries[v.visitId];
+                          const state = sum?.displayState;
+                          const label = getPrescriptionStateLabel(state, user?.role);
+                          if (sum?.canView && (state === 'FINALIZED' || state === 'REVISED')) {
+                            return (
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                style={{ padding: '3px 8px', fontSize: '0.72rem' }}
+                                onClick={() => {
+                                  setInspectPatient(null);
+                                  if (user?.role === 'Doctor' && sum.canEdit) {
+                                    openPrescriptionModal(v.visitId);
+                                  } else {
+                                    openPrescriptionView(v.visitId);
+                                  }
+                                }}
+                              >
+                                {label}
+                              </button>
+                            );
+                          }
+                          return (
+                            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                              {label}
+                            </span>
+                          );
+                        })()}
                       </div>
                     </div>
                   ))}

@@ -4,6 +4,8 @@ import { Sidebar } from './components/layout/Sidebar';
 import { TopNavbar } from './components/layout/TopNavbar';
 import { ToastContainer } from './components/common/Toast';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { PrescriptionModal } from './components/prescription/PrescriptionModal';
+import { PrescriptionView } from './components/prescription/PrescriptionView';
 import { DashboardPage } from './pages/DashboardPage';
 import { EmergencyQueuePage } from './pages/EmergencyQueuePage';
 import { PatientsPage } from './pages/PatientsPage';
@@ -43,6 +45,8 @@ const DashboardLayout: React.FC<{ children: ReactNode }> = ({ children }) => {
       </div>
 
       <ToastContainer />
+      <PrescriptionModal />
+      <PrescriptionView />
     </div>
   );
 };

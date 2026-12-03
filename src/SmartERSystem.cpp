@@ -1,6 +1,8 @@
 #include "smarter/SmartERSystem.h"
 #include <iomanip>
 #include <algorithm>
+#include <chrono>
+#include <ctime>
 
 namespace smarter {
 
@@ -10,7 +12,10 @@ SmartERSystem::SmartERSystem()
       visitHistory_(),
       arrivalCounter_(0),
       visitCounter_(0),
-      dbManager_(nullptr) {}
+      dbManager_(nullptr) {
+    authService_.initialize(nullptr);
+    authService_.seedDemoAccounts();
+}
 
 // ==========================================
 // 0. Persistence Management (SQLite Stage 9)
@@ -34,6 +39,9 @@ bool SmartERSystem::initializeDatabase(const std::string& dbPath) {
         return false;
     }
 
+    authService_.initialize(dbManager_.get());
+    authService_.seedDemoAccounts();
+
     return loadFromDatabase();
 }
 
@@ -47,6 +55,14 @@ DatabaseManager* SmartERSystem::getDatabaseManager() {
 
 const DatabaseManager* SmartERSystem::getDatabaseManager() const {
     return dbManager_.get();
+}
+
+AuthService& SmartERSystem::getAuthService() {
+    return authService_;
+}
+
+const AuthService& SmartERSystem::getAuthService() const {
+    return authService_;
 }
 
 bool SmartERSystem::loadFromDatabase() {
@@ -322,6 +338,9 @@ bool SmartERSystem::deletePatient(const std::string& hospitalId, const std::stri
     if (!hasPatient(hospitalId, patientId)) return false;
 
     if (isDatabaseEnabled()) {
+        if (dbManager_->hasAnyPrescriptionForPatient(hospitalId, patientId)) {
+            return false;
+        }
         if (!dbManager_->deletePatient(hospitalId, patientId)) {
             return false;
         }
@@ -428,7 +447,8 @@ std::optional<QueueEntry> SmartERSystem::peekNextEmergencyPatient(const std::str
     return hosp->getEmergencyQueue().peekNextPatient();
 }
 
-std::optional<QueueEntry> SmartERSystem::serveNextEmergencyPatient(const std::string& hospitalId) {
+std::optional<QueueEntry> SmartERSystem::serveNextEmergencyPatient(const std::string& hospitalId,
+                                                                   const std::string& doctorId) {
     Hospital* hosp = getHospital(hospitalId);
     if (!hosp) return std::nullopt;
 
@@ -437,18 +457,61 @@ std::optional<QueueEntry> SmartERSystem::serveNextEmergencyPatient(const std::st
         return std::nullopt;
     }
 
-    // Update active 'Waiting' visit to 'InTreatment'
+    // Match the exact queued visit by hospitalId + patientId + arrivalSequence
     auto visits = visitHistory_.getVisits(hospitalId, served->patientId);
+    std::string matchedVisitId;
     for (auto it = visits.rbegin(); it != visits.rend(); ++it) {
-        if (it->getStatus() == Visit::Status::Waiting) {
-            if (isDatabaseEnabled()) {
-                dbManager_->updateVisitStatus(hospitalId, served->patientId,
-                                              it->getVisitId(), Visit::Status::InTreatment, false);
-            }
-            visitHistory_.updateVisitStatus(hospitalId, served->patientId,
-                                            it->getVisitId(), Visit::Status::InTreatment);
+        if (it->getArrivalSequence() == served->arrivalSequence &&
+            it->isInEmergencyQueue() &&
+            it->getStatus() == Visit::Status::Waiting) {
+            matchedVisitId = it->getVisitId();
             break;
         }
+    }
+
+    if (!matchedVisitId.empty()) {
+        if (isDatabaseEnabled()) {
+            ScopedTransaction tx(*dbManager_);
+            if (!tx.isActive()) {
+                hosp->getEmergencyQueue().insertPatient(*served);
+                return std::nullopt;
+            }
+
+            if (!dbManager_->updateVisitStatus(hospitalId, served->patientId,
+                                               matchedVisitId, Visit::Status::InTreatment, false)) {
+                std::cerr << "[SmartER Database Error] Failed to update served visit status in DB: "
+                          << dbManager_->getLastError() << "\n";
+                hosp->getEmergencyQueue().insertPatient(*served);
+                return std::nullopt;
+            }
+
+            if (!doctorId.empty()) {
+                auto now = std::chrono::system_clock::now();
+                std::time_t t = std::chrono::system_clock::to_time_t(now);
+                std::tm tmBuf{};
+#ifdef _WIN32
+                localtime_s(&tmBuf, &t);
+#else
+                localtime_r(&t, &tmBuf);
+#endif
+                std::ostringstream ts;
+                ts << std::put_time(&tmBuf, "%Y-%m-%dT%H:%M:%S");
+                if (!dbManager_->recordVisitAssignment(matchedVisitId, doctorId, ts.str())) {
+                    std::cerr << "[SmartER Database Error] Failed to record visit assignment: "
+                              << dbManager_->getLastError() << "\n";
+                    hosp->getEmergencyQueue().insertPatient(*served);
+                    return std::nullopt;
+                }
+            }
+
+            if (!tx.commit()) {
+                hosp->getEmergencyQueue().insertPatient(*served);
+                return std::nullopt;
+            }
+        }
+        visitHistory_.updateVisitStatus(hospitalId, served->patientId,
+                                        matchedVisitId, Visit::Status::InTreatment);
+        served->visitId = matchedVisitId;
     }
 
     return served;
@@ -460,7 +523,8 @@ bool SmartERSystem::updateEmergencyTriage(const std::string& hospitalId,
     Hospital* hosp = getHospital(hospitalId);
     if (!hosp) return false;
 
-    if (!hosp->getEmergencyQueue().hasPatient(patientId)) {
+    auto entryOpt = hosp->getEmergencyQueue().getEntry(patientId);
+    if (!entryOpt.has_value()) {
         return false;
     }
 
@@ -470,7 +534,7 @@ bool SmartERSystem::updateEmergencyTriage(const std::string& hospitalId,
     }
 
     if (isDatabaseEnabled()) {
-        if (!dbManager_->updateEmergencyTriage(hospitalId, patientId, newTriageLevel)) {
+        if (!dbManager_->updateEmergencyTriage(hospitalId, patientId, newTriageLevel, entryOpt->arrivalSequence)) {
             std::cerr << "[SmartER Database Error] Failed to update triage level in DB: "
                       << dbManager_->getLastError() << "\n";
             return false;
@@ -481,7 +545,9 @@ bool SmartERSystem::updateEmergencyTriage(const std::string& hospitalId,
     if (updated) {
         auto visits = visitHistory_.getVisits(hospitalId, patientId);
         for (auto it = visits.rbegin(); it != visits.rend(); ++it) {
-            if (it->getStatus() == Visit::Status::Waiting) {
+            if (it->getArrivalSequence() == entryOpt->arrivalSequence &&
+                it->isInEmergencyQueue() &&
+                it->getStatus() == Visit::Status::Waiting) {
                 Visit* v = visitHistory_.findVisit(hospitalId, patientId, it->getVisitId());
                 if (v) {
                     v->setTriageLevel(static_cast<TriageLevel>(newTriageLevel));
@@ -533,6 +599,52 @@ bool SmartERSystem::addVisit(const Visit& visit) {
     return visitHistory_.addVisit(visit);
 }
 
+std::optional<Visit> SmartERSystem::recordClinicalVisit(const std::string& hospitalId,
+                                                          const std::string& patientId,
+                                                          int triageLevel,
+                                                          const std::string& chiefComplaint,
+                                                          const std::string& arrivalTime) {
+    if (!hasHospital(hospitalId)) return std::nullopt;
+    if (!hasPatient(hospitalId, patientId)) return std::nullopt;
+    if (triageLevel < 1 || triageLevel > 5) return std::nullopt;
+
+    int nextVisitNum = visitCounter_ + 1;
+    std::string vId = "VIS-" + hospitalId + "-" + patientId + "-" + std::to_string(nextVisitNum);
+    std::string timestamp = arrivalTime.empty() ? "2026-10-23 10:00" : arrivalTime;
+
+    Visit v(vId, patientId, hospitalId, timestamp,
+            static_cast<TriageLevel>(triageLevel),
+            chiefComplaint, "Consultation logged",
+            Visit::Status::Waiting, "", 0, false);
+
+    if (isDatabaseEnabled()) {
+        ScopedTransaction tx(*dbManager_);
+        if (!tx.isActive()) return std::nullopt;
+
+        if (!dbManager_->saveVisit(v)) {
+            std::cerr << "[SmartER Database Error] Failed to persist clinical visit: "
+                      << dbManager_->getLastError() << "\n";
+            return std::nullopt;
+        }
+
+        if (!dbManager_->setMetadataInt("max_visit_counter", nextVisitNum)) {
+            std::cerr << "[SmartER Database Error] Failed to persist visit counter: "
+                      << dbManager_->getLastError() << "\n";
+            return std::nullopt;
+        }
+
+        if (!tx.commit()) {
+            std::cerr << "[SmartER Database Error] Transaction commit failed: "
+                      << dbManager_->getLastError() << "\n";
+            return std::nullopt;
+        }
+    }
+
+    visitCounter_ = nextVisitNum;
+    visitHistory_.addVisit(v);
+    return v;
+}
+
 Visit* SmartERSystem::findVisit(const std::string& hospitalId,
                                 const std::string& patientId,
                                 const std::string& visitId) {
@@ -548,24 +660,26 @@ const Visit* SmartERSystem::findVisit(const std::string& hospitalId,
 bool SmartERSystem::updateVisitStatus(const std::string& hospitalId,
                                      const std::string& patientId,
                                      const std::string& visitId,
-                                     Visit::Status newStatus) {
+                                     Visit::Status newStatus,
+                                     const std::optional<std::string>& diagnosis) {
     if (isDatabaseEnabled()) {
         bool inQueue = (newStatus == Visit::Status::Waiting);
-        if (!dbManager_->updateVisitStatus(hospitalId, patientId, visitId, newStatus, inQueue)) {
+        if (!dbManager_->updateVisitStatus(hospitalId, patientId, visitId, newStatus, inQueue, diagnosis)) {
             return false;
         }
     }
 
-    return visitHistory_.updateVisitStatus(hospitalId, patientId, visitId, newStatus);
+    return visitHistory_.updateVisitStatus(hospitalId, patientId, visitId, newStatus, diagnosis);
 }
 
 bool SmartERSystem::updateVisitStatus(const std::string& hospitalId,
                                      const std::string& visitId,
-                                     Visit::Status newStatus) {
+                                     Visit::Status newStatus,
+                                     const std::optional<std::string>& diagnosis) {
     auto allVisits = visitHistory_.getAllVisits();
     for (const auto& v : allVisits) {
         if (v.getHospitalId() == hospitalId && v.getVisitId() == visitId) {
-            return updateVisitStatus(hospitalId, v.getPatientId(), visitId, newStatus);
+            return updateVisitStatus(hospitalId, v.getPatientId(), visitId, newStatus, diagnosis);
         }
     }
     return false;

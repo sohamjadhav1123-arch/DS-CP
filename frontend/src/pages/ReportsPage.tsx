@@ -48,7 +48,7 @@ export const ReportsPage: React.FC = () => {
           <div className="card-trend">Min-Heap active nodes</div>
         </div>
         <div className="summary-card">
-          <div className="card-label">Discharged Visits</div>
+          <div className="card-label">Treatment Completed</div>
           <div className="card-value" style={{ color: 'var(--sage)' }}>{discharged}</div>
           <div className="card-trend">Of {stats?.totalVisitsRecorded ?? visits.length} recorded</div>
         </div>

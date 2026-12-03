@@ -1,4 +1,5 @@
 #include "smarter/ApiRoutes.h"
+#include "smarter/PrescriptionRoutes.h"
 #include <iostream>
 #include <regex>
 
@@ -63,6 +64,39 @@ void ApiRoutes::registerRoutes(httplib::Server& server,
     });
 }
 
+namespace {
+std::string extractBearerToken(const httplib::Request& req) {
+    if (!req.has_header("Authorization")) return "";
+    std::string auth = req.get_header_value("Authorization");
+    const std::string prefix = "Bearer ";
+    if (auth.size() > prefix.size() && auth.compare(0, prefix.size(), prefix) == 0) {
+        return auth.substr(prefix.size());
+    }
+    return "";
+}
+
+nlohmann::json authUserToJson(const smarter::AuthUser& u) {
+    return {
+        {"id", u.id},
+        {"username", u.username},
+        {"name", u.name},
+        {"role", u.role},
+        {"hospitalId", u.hospitalId.has_value() ? nlohmann::json(*u.hospitalId) : nlohmann::json(nullptr)}
+    };
+}
+
+nlohmann::json staffPublicToJson(const smarter::StaffPublicInfo& s) {
+    return {
+        {"id", s.id},
+        {"username", s.username},
+        {"name", s.name},
+        {"role", s.role},
+        {"hospitalId", s.hospitalId.has_value() ? nlohmann::json(*s.hospitalId) : nlohmann::json(nullptr)},
+        {"disabled", s.disabled}
+    };
+}
+} // anonymous namespace
+
 void ApiRoutes::dispatch(const httplib::Request& req,
                          httplib::Response& res,
                          SmartERSystem& system,
@@ -73,6 +107,10 @@ void ApiRoutes::dispatch(const httplib::Request& req,
     if (req.method == "OPTIONS") {
         applyCors(res, allowedOrigin);
         res.status = 204;
+        return;
+    }
+
+    if (PrescriptionRoutes::handleRequest(req, res, system, systemMutex, allowedOrigin)) {
         return;
     }
 
@@ -92,6 +130,39 @@ void ApiRoutes::dispatch(const httplib::Request& req,
                 {"hospitalCount", system.getHospitalCount()}
             };
             sendJson(res, 200, makeSuccess(data), allowedOrigin);
+            return;
+        }
+
+        // GET /api/v1/auth/me
+        if (req.path == "/api/v1/auth/me") {
+            std::string token = extractBearerToken(req);
+            auto userOpt = system.getAuthService().authenticate(token);
+            if (!userOpt.has_value()) {
+                sendJson(res, 401, makeError("UNAUTHORIZED", "Authentication required."), allowedOrigin);
+                return;
+            }
+            sendJson(res, 200, makeSuccess(authUserToJson(*userOpt)), allowedOrigin);
+            return;
+        }
+
+        // GET /api/v1/staff (Admin only)
+        if (req.path == "/api/v1/staff") {
+            std::string token = extractBearerToken(req);
+            auto userOpt = system.getAuthService().authenticate(token);
+            if (!userOpt.has_value()) {
+                sendJson(res, 401, makeError("UNAUTHORIZED", "Authentication required."), allowedOrigin);
+                return;
+            }
+            if (userOpt->role != "Admin") {
+                sendJson(res, 403, makeError("FORBIDDEN", "Only Admins can view staff accounts."), allowedOrigin);
+                return;
+            }
+            auto staffList = system.getAuthService().listStaff();
+            nlohmann::json list = nlohmann::json::array();
+            for (const auto& s : staffList) {
+                list.push_back(staffPublicToJson(s));
+            }
+            sendJson(res, 200, makeSuccess(list), allowedOrigin);
             return;
         }
 
@@ -232,7 +303,8 @@ void ApiRoutes::dispatch(const httplib::Request& req,
                     {"diagnosis", v.getDiagnosis()},
                     {"status", v.getStatusString()},
                     {"notes", v.getNotes()},
-                    {"arrivalSequence", v.getArrivalSequence()}
+                    {"arrivalSequence", v.getArrivalSequence()},
+                    {"inEmergencyQueue", v.isInEmergencyQueue()}
                 });
             }
             sendJson(res, 200, makeSuccess(list), allowedOrigin);
@@ -266,7 +338,8 @@ void ApiRoutes::dispatch(const httplib::Request& req,
                     {"diagnosis", v.getDiagnosis()},
                     {"status", v.getStatusString()},
                     {"notes", v.getNotes()},
-                    {"arrivalSequence", v.getArrivalSequence()}
+                    {"arrivalSequence", v.getArrivalSequence()},
+                    {"inEmergencyQueue", v.isInEmergencyQueue()}
                 });
             }
             sendJson(res, 200, makeSuccess(list), allowedOrigin);
@@ -358,6 +431,98 @@ void ApiRoutes::dispatch(const httplib::Request& req,
             return;
         }
 
+        // POST /api/v1/auth/login
+        if (req.path == "/api/v1/auth/login") {
+            nlohmann::json body;
+            try {
+                body = nlohmann::json::parse(req.body);
+            } catch (...) {
+                sendJson(res, 400, makeError("MALFORMED_JSON", "Request body must be valid JSON."), allowedOrigin);
+                return;
+            }
+
+            if (!body.contains("username") || !body.contains("password") ||
+                !body["username"].is_string() || !body["password"].is_string()) {
+                sendJson(res, 400, makeError("MISSING_FIELDS", "Fields 'username' and 'password' are required."), allowedOrigin);
+                return;
+            }
+
+            std::string token;
+            AuthUser user;
+            int errStatus = 401;
+            std::string errCode, errMsg;
+            if (!system.getAuthService().login(body["username"].get<std::string>(),
+                                               body["password"].get<std::string>(),
+                                               token, user, errStatus, errCode, errMsg)) {
+                sendJson(res, errStatus, makeError(errCode, errMsg), allowedOrigin);
+                return;
+            }
+
+            nlohmann::json data = {
+                {"token", token},
+                {"user", authUserToJson(user)}
+            };
+            sendJson(res, 200, makeSuccess(data), allowedOrigin);
+            return;
+        }
+
+        // POST /api/v1/auth/logout
+        if (req.path == "/api/v1/auth/logout") {
+            std::string token = extractBearerToken(req);
+            system.getAuthService().logout(token);
+            sendJson(res, 200, makeSuccess({{"loggedOut", true}}), allowedOrigin);
+            return;
+        }
+
+        // POST /api/v1/staff (Admin only)
+        if (req.path == "/api/v1/staff") {
+            std::string token = extractBearerToken(req);
+            auto userOpt = system.getAuthService().authenticate(token);
+            if (!userOpt.has_value()) {
+                sendJson(res, 401, makeError("UNAUTHORIZED", "Authentication required."), allowedOrigin);
+                return;
+            }
+            if (userOpt->role != "Admin") {
+                sendJson(res, 403, makeError("FORBIDDEN", "Only Admins can create staff accounts."), allowedOrigin);
+                return;
+            }
+
+            nlohmann::json body;
+            try {
+                body = nlohmann::json::parse(req.body);
+            } catch (...) {
+                sendJson(res, 400, makeError("MALFORMED_JSON", "Request body must be valid JSON."), allowedOrigin);
+                return;
+            }
+
+            if (!body.contains("username") || !body.contains("name") || !body.contains("role") ||
+                !body["username"].is_string() || !body["name"].is_string() || !body["role"].is_string()) {
+                sendJson(res, 400, makeError("MISSING_FIELDS", "Fields 'username', 'name', and 'role' are required."), allowedOrigin);
+                return;
+            }
+
+            std::optional<std::string> hospId = std::nullopt;
+            if (body.contains("hospitalId") && body["hospitalId"].is_string()) {
+                std::string h = body["hospitalId"].get<std::string>();
+                if (!h.empty()) hospId = h;
+            }
+            std::string pw = body.value("password", "demo");
+
+            StaffPublicInfo created;
+            int errStatus = 400;
+            std::string errCode, errMsg;
+            if (!system.getAuthService().createStaff(body["username"].get<std::string>(),
+                                                     body["name"].get<std::string>(),
+                                                     body["role"].get<std::string>(),
+                                                     hospId, pw, created, errStatus, errCode, errMsg)) {
+                sendJson(res, errStatus, makeError(errCode, errMsg), allowedOrigin);
+                return;
+            }
+
+            sendJson(res, 201, makeSuccess(staffPublicToJson(created)), allowedOrigin);
+            return;
+        }
+
         // POST /api/v1/hospitals/{hospitalId}/patients
         if (std::regex_match(req.path, match, std::regex(R"(/api/v1/hospitals/([^/]+)/patients)"))) {
             std::string hospId = match[1].str();
@@ -424,9 +589,116 @@ void ApiRoutes::dispatch(const httplib::Request& req,
             return;
         }
 
-        // POST /api/v1/hospitals/{hospitalId}/queue/serve-next
+        // POST /api/v1/auth/login
+        if (req.path == "/api/v1/auth/login") {
+            nlohmann::json body;
+            try {
+                body = nlohmann::json::parse(req.body);
+            } catch (...) {
+                sendJson(res, 400, makeError("MALFORMED_JSON", "Request body must be valid JSON."), allowedOrigin);
+                return;
+            }
+
+            if (!body.contains("username") || !body.contains("password") ||
+                !body["username"].is_string() || !body["password"].is_string()) {
+                sendJson(res, 400, makeError("MISSING_FIELDS", "Fields 'username' and 'password' are required."), allowedOrigin);
+                return;
+            }
+
+            std::string token;
+            AuthUser user;
+            int errStatus = 401;
+            std::string errCode, errMsg;
+            if (!system.getAuthService().login(body["username"].get<std::string>(),
+                                               body["password"].get<std::string>(),
+                                               token, user, errStatus, errCode, errMsg)) {
+                sendJson(res, errStatus, makeError(errCode, errMsg), allowedOrigin);
+                return;
+            }
+
+            nlohmann::json data = {
+                {"token", token},
+                {"user", authUserToJson(user)}
+            };
+            sendJson(res, 200, makeSuccess(data), allowedOrigin);
+            return;
+        }
+
+        // POST /api/v1/auth/logout
+        if (req.path == "/api/v1/auth/logout") {
+            std::string token = extractBearerToken(req);
+            system.getAuthService().logout(token);
+            sendJson(res, 200, makeSuccess({{"loggedOut", true}}), allowedOrigin);
+            return;
+        }
+
+        // POST /api/v1/staff (Admin only)
+        if (req.path == "/api/v1/staff") {
+            std::string token = extractBearerToken(req);
+            auto userOpt = system.getAuthService().authenticate(token);
+            if (!userOpt.has_value()) {
+                sendJson(res, 401, makeError("UNAUTHORIZED", "Authentication required."), allowedOrigin);
+                return;
+            }
+            if (userOpt->role != "Admin") {
+                sendJson(res, 403, makeError("FORBIDDEN", "Only Admins can create staff accounts."), allowedOrigin);
+                return;
+            }
+
+            nlohmann::json body;
+            try {
+                body = nlohmann::json::parse(req.body);
+            } catch (...) {
+                sendJson(res, 400, makeError("MALFORMED_JSON", "Request body must be valid JSON."), allowedOrigin);
+                return;
+            }
+
+            if (!body.contains("username") || !body.contains("name") || !body.contains("role") ||
+                !body["username"].is_string() || !body["name"].is_string() || !body["role"].is_string()) {
+                sendJson(res, 400, makeError("MISSING_FIELDS", "Fields 'username', 'name', and 'role' are required."), allowedOrigin);
+                return;
+            }
+
+            std::optional<std::string> hospId = std::nullopt;
+            if (body.contains("hospitalId") && body["hospitalId"].is_string()) {
+                std::string h = body["hospitalId"].get<std::string>();
+                if (!h.empty()) hospId = h;
+            }
+            std::string pw = body.value("password", "demo");
+
+            StaffPublicInfo created;
+            int errStatus = 400;
+            std::string errCode, errMsg;
+            if (!system.getAuthService().createStaff(body["username"].get<std::string>(),
+                                                     body["name"].get<std::string>(),
+                                                     body["role"].get<std::string>(),
+                                                     hospId, pw, created, errStatus, errCode, errMsg)) {
+                sendJson(res, errStatus, makeError(errCode, errMsg), allowedOrigin);
+                return;
+            }
+
+            sendJson(res, 201, makeSuccess(staffPublicToJson(created)), allowedOrigin);
+            return;
+        }
+
+        // POST /api/v1/hospitals/{hospitalId}/queue/serve-next (Doctor only, own hospital)
         if (std::regex_match(req.path, match, std::regex(R"(/api/v1/hospitals/([^/]+)/queue/serve-next)"))) {
             std::string hospId = match[1].str();
+            std::string token = extractBearerToken(req);
+            auto userOpt = system.getAuthService().authenticate(token);
+            if (!userOpt.has_value()) {
+                sendJson(res, 401, makeError("UNAUTHORIZED", "Authentication required to serve patients."), allowedOrigin);
+                return;
+            }
+            if (userOpt->role != "Doctor") {
+                sendJson(res, 403, makeError("FORBIDDEN", "Only Doctors may serve patients from the emergency queue."), allowedOrigin);
+                return;
+            }
+            if (!userOpt->hospitalId.has_value() || *userOpt->hospitalId != hospId) {
+                sendJson(res, 403, makeError("FORBIDDEN", "Doctors may only serve patients in their assigned hospital."), allowedOrigin);
+                return;
+            }
+
             std::lock_guard<std::mutex> lock(systemMutex);
 
             if (!system.hasHospital(hospId)) {
@@ -434,9 +706,14 @@ void ApiRoutes::dispatch(const httplib::Request& req,
                 return;
             }
 
-            auto servedOpt = system.serveNextEmergencyPatient(hospId);
-            if (!servedOpt.has_value()) {
+            if (system.getEmergencyQueueSize(hospId) == 0) {
                 sendJson(res, 404, makeError("QUEUE_EMPTY", "Emergency queue for Hospital '" + hospId + "' is currently empty."), allowedOrigin);
+                return;
+            }
+
+            auto servedOpt = system.serveNextEmergencyPatient(hospId, userOpt->id);
+            if (!servedOpt.has_value()) {
+                sendJson(res, 500, makeError("SERVE_FAILED", "Failed to serve next patient and persist visit state."), allowedOrigin);
                 return;
             }
 
@@ -445,6 +722,7 @@ void ApiRoutes::dispatch(const httplib::Request& req,
             std::string pName = p ? p->getName() : "Unknown";
 
             nlohmann::json data = {
+                {"visitId", s.visitId},
                 {"patientId", s.patientId},
                 {"hospitalId", s.hospitalId},
                 {"patientName", pName},
@@ -513,10 +791,8 @@ void ApiRoutes::dispatch(const httplib::Request& req,
                     return;
                 }
             } else {
-                std::string vId = "VIS-" + hospId + "-" + patId + "-" + std::to_string(std::rand());
-                std::string time = arrivalTime.empty() ? "2026-10-23 10:00" : arrivalTime;
-                Visit v(vId, patId, hospId, time, static_cast<TriageLevel>(triage), complaint, "Consultation logged", Visit::Status::Waiting);
-                if (!system.addVisit(v)) {
+                auto createdOpt = system.recordClinicalVisit(hospId, patId, triage, complaint, arrivalTime);
+                if (!createdOpt.has_value()) {
                     sendJson(res, 500, makeError("VISIT_RECORD_FAILED", "Failed to record non-ER visit."), allowedOrigin);
                     return;
                 }
@@ -592,10 +868,70 @@ void ApiRoutes::dispatch(const httplib::Request& req,
             return;
         }
 
-        // PATCH /api/v1/hospitals/{hospitalId}/visits/{visitId}/status
+        // PATCH /api/v1/staff/{id} (Admin only)
+        if (std::regex_match(req.path, match, std::regex(R"(/api/v1/staff/([^/]+))"))) {
+            std::string targetId = match[1].str();
+            std::string token = extractBearerToken(req);
+            auto userOpt = system.getAuthService().authenticate(token);
+            if (!userOpt.has_value()) {
+                sendJson(res, 401, makeError("UNAUTHORIZED", "Authentication required."), allowedOrigin);
+                return;
+            }
+            if (userOpt->role != "Admin") {
+                sendJson(res, 403, makeError("FORBIDDEN", "Only Admins can enable or disable staff accounts."), allowedOrigin);
+                return;
+            }
+
+            nlohmann::json body;
+            try {
+                body = nlohmann::json::parse(req.body);
+            } catch (...) {
+                sendJson(res, 400, makeError("MALFORMED_JSON", "Request body must be valid JSON."), allowedOrigin);
+                return;
+            }
+
+            if (!body.contains("disabled") || !body["disabled"].is_boolean()) {
+                sendJson(res, 400, makeError("MISSING_FIELDS", "Boolean field 'disabled' is required."), allowedOrigin);
+                return;
+            }
+
+            bool disabled = body["disabled"].get<bool>();
+            if (disabled && targetId == userOpt->id) {
+                sendJson(res, 400, makeError("CANNOT_DISABLE_SELF", "You cannot disable your own active Admin account."), allowedOrigin);
+                return;
+            }
+
+            StaffPublicInfo updated;
+            int errStatus = 400;
+            std::string errCode, errMsg;
+            if (!system.getAuthService().setStaffDisabled(targetId, disabled, updated, errStatus, errCode, errMsg)) {
+                sendJson(res, errStatus, makeError(errCode, errMsg), allowedOrigin);
+                return;
+            }
+
+            sendJson(res, 200, makeSuccess(staffPublicToJson(updated)), allowedOrigin);
+            return;
+        }
+
+        // PATCH /api/v1/hospitals/{hospitalId}/visits/{visitId}/status (Doctor only, own hospital)
         if (std::regex_match(req.path, match, std::regex(R"(/api/v1/hospitals/([^/]+)/visits/([^/]+)/status)"))) {
             std::string hospId  = match[1].str();
             std::string visitId = match[2].str();
+
+            std::string token = extractBearerToken(req);
+            auto userOpt = system.getAuthService().authenticate(token);
+            if (!userOpt.has_value()) {
+                sendJson(res, 401, makeError("UNAUTHORIZED", "Authentication required to update visit status."), allowedOrigin);
+                return;
+            }
+            if (userOpt->role != "Doctor") {
+                sendJson(res, 403, makeError("FORBIDDEN", "Only Doctors may update visit status."), allowedOrigin);
+                return;
+            }
+            if (!userOpt->hospitalId.has_value() || *userOpt->hospitalId != hospId) {
+                sendJson(res, 403, makeError("FORBIDDEN", "Doctors may only update visits in their assigned hospital."), allowedOrigin);
+                return;
+            }
 
             nlohmann::json body;
             try {
@@ -633,14 +969,59 @@ void ApiRoutes::dispatch(const httplib::Request& req,
                 return;
             }
 
+            std::optional<std::string> diagnosisOpt = std::nullopt;
+            if (body.contains("diagnosis")) {
+                if (!body["diagnosis"].is_string()) {
+                    sendJson(res, 400, makeError("INVALID_TYPES", "Field 'diagnosis' must be a string."), allowedOrigin);
+                    return;
+                }
+                std::string diagStr = body["diagnosis"].get<std::string>();
+                if (!diagStr.empty()) {
+                    diagnosisOpt = diagStr;
+                }
+            }
+
             std::lock_guard<std::mutex> lock(systemMutex);
             if (!system.hasHospital(hospId)) {
                 sendJson(res, 404, makeError("HOSPITAL_NOT_FOUND", "Hospital '" + hospId + "' was not found."), allowedOrigin);
                 return;
             }
 
-            if (!system.updateVisitStatus(hospId, visitId, newStatus)) {
+            auto hospVisits = system.getHospitalVisits(hospId);
+            const Visit* targetVisit = nullptr;
+            for (const auto& hv : hospVisits) {
+                if (hv.getVisitId() == visitId) {
+                    targetVisit = &hv;
+                    break;
+                }
+            }
+            if (!targetVisit) {
                 sendJson(res, 404, makeError("VISIT_NOT_FOUND", "Visit '" + visitId + "' was not found in Hospital '" + hospId + "'."), allowedOrigin);
+                return;
+            }
+
+            Visit::Status curStatus = targetVisit->getStatus();
+            if (curStatus == Visit::Status::Waiting && targetVisit->isInEmergencyQueue()) {
+                sendJson(res, 409, makeError("INVALID_STATUS_TRANSITION", "Queued Waiting visits can only transition to In Treatment through Serve."), allowedOrigin);
+                return;
+            }
+
+            bool transitionAllowed = false;
+            if (curStatus == Visit::Status::Waiting && !targetVisit->isInEmergencyQueue()) {
+                transitionAllowed = (newStatus == Visit::Status::InTreatment);
+            } else if (curStatus == Visit::Status::InTreatment) {
+                transitionAllowed = (newStatus == Visit::Status::Admitted || newStatus == Visit::Status::Completed);
+            } else if (curStatus == Visit::Status::Admitted) {
+                transitionAllowed = (newStatus == Visit::Status::Completed);
+            }
+
+            if (!transitionAllowed) {
+                sendJson(res, 409, makeError("INVALID_STATUS_TRANSITION", "Transition from '" + targetVisit->getStatusString() + "' to requested status is not allowed."), allowedOrigin);
+                return;
+            }
+
+            if (!system.updateVisitStatus(hospId, targetVisit->getPatientId(), visitId, newStatus, diagnosisOpt)) {
+                sendJson(res, 500, makeError("UPDATE_FAILED", "Failed to update visit status."), allowedOrigin);
                 return;
             }
 
@@ -649,6 +1030,9 @@ void ApiRoutes::dispatch(const httplib::Request& req,
                 {"visitId", visitId},
                 {"status", static_cast<int>(newStatus)}
             };
+            if (diagnosisOpt.has_value()) {
+                data["diagnosis"] = *diagnosisOpt;
+            }
             sendJson(res, 200, makeSuccess(data), allowedOrigin);
             return;
         }
@@ -670,6 +1054,12 @@ void ApiRoutes::dispatch(const httplib::Request& req,
             }
             if (!system.hasPatient(hospId, patId)) {
                 sendJson(res, 404, makeError("PATIENT_NOT_FOUND", "Patient (" + hospId + ", " + patId + ") was not found."), allowedOrigin);
+                return;
+            }
+
+            if (system.isDatabaseEnabled() &&
+                system.getDatabaseManager()->hasAnyPrescriptionForPatient(hospId, patId)) {
+                sendJson(res, 409, makeError("PATIENT_HAS_PRESCRIPTIONS", "Cannot delete patient because one or more prescription records exist."), allowedOrigin);
                 return;
             }
 

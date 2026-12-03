@@ -9,6 +9,7 @@
 #include "smarter/PatientBST.h"
 #include "smarter/VisitHistory.h"
 #include "smarter/DatabaseManager.h"
+#include "smarter/AuthService.h"
 
 #include <string>
 #include <vector>
@@ -148,7 +149,8 @@ public:
      * @brief Dispatches the highest-priority patient from the emergency queue.
      * Automatically transitions the patient's active 'Waiting' visit to 'InTreatment'.
      */
-    std::optional<QueueEntry> serveNextEmergencyPatient(const std::string& hospitalId);
+    std::optional<QueueEntry> serveNextEmergencyPatient(const std::string& hospitalId,
+                                                        const std::string& doctorId = "");
 
     /**
      * @brief Dynamically adjusts a waiting patient's triage severity and restores heap property.
@@ -166,6 +168,12 @@ public:
     // ==========================================
     bool addVisit(const Visit& visit);
 
+    std::optional<Visit> recordClinicalVisit(const std::string& hospitalId,
+                                             const std::string& patientId,
+                                             int triageLevel,
+                                             const std::string& chiefComplaint,
+                                             const std::string& arrivalTime = "");
+
     Visit* findVisit(const std::string& hospitalId,
                      const std::string& patientId,
                      const std::string& visitId);
@@ -177,11 +185,13 @@ public:
     bool updateVisitStatus(const std::string& hospitalId,
                            const std::string& patientId,
                            const std::string& visitId,
-                           Visit::Status newStatus);
+                           Visit::Status newStatus,
+                           const std::optional<std::string>& diagnosis = std::nullopt);
 
     bool updateVisitStatus(const std::string& hospitalId,
                            const std::string& visitId,
-                           Visit::Status newStatus);
+                           Visit::Status newStatus,
+                           const std::optional<std::string>& diagnosis = std::nullopt);
 
     void displayPatientVisits(const std::string& hospitalId,
                               const std::string& patientId,
@@ -213,6 +223,9 @@ public:
     VisitHistory& getVisitHistory();
     const VisitHistory& getVisitHistory() const;
 
+    AuthService& getAuthService();
+    const AuthService& getAuthService() const;
+
 private:
     bool registerHospitalMemory(const std::string& hospitalId,
                                 const std::string& name,
@@ -226,6 +239,7 @@ private:
     int arrivalCounter_;                               ///< Monotonically increasing arrival counter
     int visitCounter_;                                 ///< Monotonically increasing visit counter
     std::unique_ptr<DatabaseManager> dbManager_;       ///< SQLite persistence manager (optional)
+    AuthService authService_;                          ///< Staff authentication and session manager
 };
 
 } // namespace smarter

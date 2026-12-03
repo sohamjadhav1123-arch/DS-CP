@@ -4,6 +4,7 @@
 #include "smarter/Patient.hpp"
 #include "smarter/Visit.hpp"
 #include "smarter/Triage.hpp"
+#include "smarter/AuthService.h"
 
 #include <sqlite3.h>
 #include <string>
@@ -137,10 +138,12 @@ public:
                            const std::string& patientId,
                            const std::string& visitId,
                            Visit::Status newStatus,
-                           bool inEmergencyQueue);
+                           bool inEmergencyQueue,
+                           const std::optional<std::string>& diagnosis = std::nullopt);
     bool updateEmergencyTriage(const std::string& hospitalId,
                                const std::string& patientId,
-                               int newTriageLevel);
+                               int newTriageLevel,
+                               int arrivalSequence = -1);
     bool hasVisit(const std::string& hospitalId,
                   const std::string& patientId,
                   const std::string& visitId);
@@ -153,6 +156,21 @@ public:
 
     int getMaxArrivalSequence();
     int getMaxVisitCounter();
+
+    // 5. Staff & Authentication Operations
+    bool insertStaffIfMissing(const StaffRecord& staff);
+    bool createStaff(const StaffRecord& staff);
+    std::optional<StaffRecord> findStaffByUsername(const std::string& username);
+    std::optional<StaffRecord> findStaffById(const std::string& staffId);
+    std::vector<StaffRecord> loadAllStaff();
+    bool setStaffDisabled(const std::string& staffId, bool disabled);
+
+    // 6. Visit Assignments & Prescription Guards
+    bool recordVisitAssignment(const std::string& visitId,
+                               const std::string& doctorId,
+                               const std::string& servedAt);
+    bool hasAnyPrescriptionForPatient(const std::string& hospitalId,
+                                      const std::string& patientId);
 
     // Diagnostics
     std::string getLastError() const;

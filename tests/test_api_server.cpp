@@ -4,6 +4,7 @@
 #include "smarter/ApiRoutes.h"
 #include "third_party/httplib.h"
 #include "third_party/json.hpp"
+#include "third_party/sha256_pbkdf2.hpp"
 
 #include <iostream>
 #include <string>
@@ -46,23 +47,32 @@ public:
         useLiveSocket_ = (probe != nullptr);
     }
 
+    void setBearerToken(const std::string& token) { bearerToken_ = token; }
+    void clearBearerToken() { bearerToken_.clear(); }
+
     httplib::Result Get(const std::string& path) {
         if (useLiveSocket_) {
-            return client_.Get(path);
+            return bearerToken_.empty()
+                ? client_.Get(path)
+                : client_.Get(path, httplib::Headers{{"Authorization", "Bearer " + bearerToken_}});
         }
         return dispatchDirect("GET", path, "");
     }
 
     httplib::Result Post(const std::string& path, const std::string& body, const std::string& contentType = "application/json") {
         if (useLiveSocket_) {
-            return client_.Post(path, body, contentType);
+            return bearerToken_.empty()
+                ? client_.Post(path, body, contentType)
+                : client_.Post(path, httplib::Headers{{"Authorization", "Bearer " + bearerToken_}}, body, contentType);
         }
         return dispatchDirect("POST", path, body, contentType);
     }
 
     httplib::Result Patch(const std::string& path, const std::string& body, const std::string& contentType = "application/json") {
         if (useLiveSocket_) {
-            return client_.Patch(path, body, contentType);
+            return bearerToken_.empty()
+                ? client_.Patch(path, body, contentType)
+                : client_.Patch(path, httplib::Headers{{"Authorization", "Bearer " + bearerToken_}}, body, contentType);
         }
         return dispatchDirect("PATCH", path, body, contentType);
     }
@@ -81,6 +91,7 @@ private:
     std::mutex& mtx_;
     httplib::Client client_;
     std::string origin_;
+    std::string bearerToken_;
     bool useLiveSocket_ = false;
 
     httplib::Result dispatchDirect(const std::string& method, const std::string& path,
@@ -91,6 +102,9 @@ private:
         req.body = body;
         if (!contentType.empty()) {
             req.set_header("Content-Type", contentType);
+        }
+        if (!bearerToken_.empty()) {
+            req.set_header("Authorization", "Bearer " + bearerToken_);
         }
         auto res = std::make_unique<httplib::Response>();
         smarter::ApiRoutes::dispatch(req, *res, system_, mtx_, origin_);
@@ -410,6 +424,15 @@ int main() {
     // ==========================================
     std::cout << "\n--- Test 6: Serving Emergency Patients & State Transitions ---\n";
     {
+        // Log in as Hospital 101 Doctor for protected routes
+        auto loginRes = client.Post("/api/v1/auth/login",
+                                    nlohmann::json({{"username", "doctor"}, {"password", "demo"}}).dump(),
+                                    "application/json");
+        ASSERT_TRUE(loginRes != nullptr && loginRes->status == 200, "Doctor (101) logged in for Test 6/7");
+        if (loginRes && loginRes->status == 200) {
+            client.setBearerToken(nlohmann::json::parse(loginRes->body)["data"]["token"].get<std::string>());
+        }
+
         // 1. Serve 1st patient: Priya (Triage 1)
         auto s1 = client.Post("/api/v1/hospitals/101/queue/serve-next", "", "application/json");
         ASSERT_TRUE(s1 != nullptr && s1->status == 200, "Serve 1 returned 200 OK");
@@ -525,6 +548,268 @@ int main() {
         }
 
         restartedServer.stop();
+    }
+
+    // ==========================================
+    // Test 10: Stage 1 Bug Regression Tests (Bugs 1-5)
+    // ==========================================
+    std::cout << "\n--- Test 10: Stage 1 Bug Regression Tests (Bugs 1-5) ---\n";
+    {
+        std::mutex regMutex;
+        smarter::SmartERSystem regSys;
+        ASSERT_TRUE(regSys.initializeDatabase(testDbPath), "Connected to DB for Stage 1 regression tests");
+
+        smarter::ApiServer regServer(regSys, host, port, allowedOrigin);
+        ASSERT_TRUE(regServer.start(true), "Started server for Stage 1 regression tests");
+
+        TestClient c1(regSys, regMutex, host, port, allowedOrigin);
+        auto docLogin = c1.Post("/api/v1/auth/login",
+                                nlohmann::json({{"username", "doctor"}, {"password", "demo"}}).dump(),
+                                "application/json");
+        ASSERT_TRUE(docLogin != nullptr && docLogin->status == 200, "Doctor logged in for Stage 1 regression tests");
+        if (docLogin && docLogin->status == 200) {
+            c1.setBearerToken(nlohmann::json::parse(docLogin->body)["data"]["token"].get<std::string>());
+        }
+
+        // Register patient 1099 at hospital 101
+        nlohmann::json p1099 = {
+            {"patientId", "1099"},
+            {"name", "Test Regression Patient"},
+            {"age", 40},
+            {"gender", "Female"},
+            {"bloodGroup", "O+"},
+            {"contactPhone", "99999-01099"}
+        };
+        auto regP = c1.Post("/api/v1/hospitals/101/patients", p1099.dump(), "application/json");
+        ASSERT_TRUE(regP != nullptr && regP->status == 201, "Registered patient 1099");
+
+        // Bug 1 & 2: Admit 1099 to ER queue, then add a non-queue Waiting visit
+        nlohmann::json qVisitReq = {
+            {"triageLevel", 3},
+            {"chiefComplaint", "ER Queue Complaint"},
+            {"admitToEmergencyQueue", true}
+        };
+        auto qVisitRes = c1.Post("/api/v1/hospitals/101/patients/1099/visits", qVisitReq.dump(), "application/json");
+        ASSERT_TRUE(qVisitRes != nullptr && qVisitRes->status == 201, "Admitted 1099 to ER queue");
+        std::string queuedVisitId = nlohmann::json::parse(qVisitRes->body)["data"]["visitId"].get<std::string>();
+
+        nlohmann::json nonQVisitReq = {
+            {"triageLevel", 4},
+            {"chiefComplaint", "Non-Queue Consultation"},
+            {"admitToEmergencyQueue", false}
+        };
+        auto nonQVisitRes = c1.Post("/api/v1/hospitals/101/patients/1099/visits", nonQVisitReq.dump(), "application/json");
+        ASSERT_TRUE(nonQVisitRes != nullptr && nonQVisitRes->status == 201, "Added non-queue visit for 1099");
+        std::string nonQueueVisitId = nlohmann::json::parse(nonQVisitRes->body)["data"]["visitId"].get<std::string>();
+
+        // Bug 1 (triage): Upgrade triage for 1099 -> must update queuedVisitId, not nonQueueVisitId
+        auto patchTriage = c1.Patch("/api/v1/hospitals/101/patients/1099/triage", nlohmann::json({{"triageLevel", 1}}).dump(), "application/json");
+        ASSERT_TRUE(patchTriage != nullptr && patchTriage->status == 200, "Updated triage for 1099");
+
+        // Bug 4: Trying to manually change status of queued Waiting visit must return 409 Conflict
+        auto badQueuedPatch = c1.Patch("/api/v1/hospitals/101/visits/" + queuedVisitId + "/status",
+                                       nlohmann::json({{"status", "Completed"}}).dump(), "application/json");
+        ASSERT_TRUE(badQueuedPatch != nullptr && badQueuedPatch->status == 409,
+                    "Bug 4: Completing a queued Waiting visit manually returns 409 Conflict");
+
+        // Bug 4: Trying to move non-queue Waiting visit directly to Completed must return 409 Conflict
+        auto badNonQPatch = c1.Patch("/api/v1/hospitals/101/visits/" + nonQueueVisitId + "/status",
+                                     nlohmann::json({{"status", "Completed"}}).dump(), "application/json");
+        ASSERT_TRUE(badNonQPatch != nullptr && badNonQPatch->status == 409,
+                    "Bug 4: Moving non-queue Waiting visit straight to Completed returns 409 Conflict");
+
+        // Bug 1 (serve): Serve next patient -> must return exact queuedVisitId and leave nonQueueVisitId Waiting
+        auto serveRes = c1.Post("/api/v1/hospitals/101/queue/serve-next", "", "application/json");
+        ASSERT_TRUE(serveRes != nullptr && serveRes->status == 200, "Served 1099 from ER queue");
+        if (serveRes) {
+            auto sj = nlohmann::json::parse(serveRes->body);
+            ASSERT_TRUE(sj["data"].contains("visitId") && sj["data"]["visitId"].get<std::string>() == queuedVisitId,
+                        "Bug 1: serve-next response includes exact queued visitId");
+        }
+
+        auto visitsAfterServe = c1.Get("/api/v1/hospitals/101/patients/1099/visits");
+        if (visitsAfterServe) {
+            auto vj = nlohmann::json::parse(visitsAfterServe->body)["data"];
+            bool qIsInTreatment = false;
+            bool qTriageIs1 = false;
+            bool nonQIsWaiting = false;
+            bool nonQTriageIs4 = false;
+            for (const auto& item : vj) {
+                if (item["visitId"] == queuedVisitId) {
+                    qIsInTreatment = (item["status"] == "In Treatment");
+                    qTriageIs1 = (item["triageLevel"] == 1);
+                }
+                if (item["visitId"] == nonQueueVisitId) {
+                    nonQIsWaiting = (item["status"] == "Waiting");
+                    nonQTriageIs4 = (item["triageLevel"] == 4);
+                }
+            }
+            ASSERT_TRUE(qIsInTreatment, "Bug 1: Queued visit moved to In Treatment");
+            ASSERT_TRUE(qTriageIs1, "Bug 1: Triage update applied to queued visit");
+            ASSERT_TRUE(nonQIsWaiting, "Bug 1: Non-queue visit remained Waiting");
+            ASSERT_TRUE(nonQTriageIs4, "Bug 1: Non-queue visit triage remained 4");
+        }
+
+        // Bug 5: Update status with diagnosis
+        auto diagPatch = c1.Patch("/api/v1/hospitals/101/visits/" + queuedVisitId + "/status",
+                                  nlohmann::json({{"status", "Admitted"}, {"diagnosis", "Acute appendicitis"}}).dump(),
+                                  "application/json");
+        ASSERT_TRUE(diagPatch != nullptr && diagPatch->status == 200, "Bug 5: PATCH status with diagnosis returns 200");
+
+        // Bug 4: Backward move Admitted -> InTreatment must return 409
+        auto backPatch = c1.Patch("/api/v1/hospitals/101/visits/" + queuedVisitId + "/status",
+                                  nlohmann::json({{"status", "InTreatment"}}).dump(),
+                                  "application/json");
+        ASSERT_TRUE(backPatch != nullptr && backPatch->status == 409, "Bug 4: Backward move Admitted -> InTreatment returns 409");
+
+        // Bug 4: Non-queue Waiting -> InTreatment is allowed
+        auto nonQStart = c1.Patch("/api/v1/hospitals/101/visits/" + nonQueueVisitId + "/status",
+                                  nlohmann::json({{"status", "InTreatment"}}).dump(),
+                                  "application/json");
+        ASSERT_TRUE(nonQStart != nullptr && nonQStart->status == 200, "Bug 4: Non-queue Waiting -> InTreatment returns 200");
+
+        regServer.stop();
+
+        // Restart server for Bug 2 (served patient must not reappear in queue), Bug 3 (non-queue visit ID collision), Bug 5 (diagnosis persisted)
+        std::mutex regMutex2;
+        smarter::SmartERSystem regSys2;
+        ASSERT_TRUE(regSys2.initializeDatabase(testDbPath), "Restarted system on same DB");
+        smarter::ApiServer regServer2(regSys2, host, port, allowedOrigin);
+        ASSERT_TRUE(regServer2.start(true), "Restarted server on same port");
+        TestClient c2(regSys2, regMutex2, host, port, allowedOrigin);
+
+        auto qAfterRestart = c2.Get("/api/v1/hospitals/101/queue");
+        if (qAfterRestart) {
+            auto qj = nlohmann::json::parse(qAfterRestart->body)["data"];
+            bool found1099 = false;
+            for (const auto& entry : qj) {
+                if (entry["patientId"] == "1099") found1099 = true;
+            }
+            ASSERT_FALSE(found1099, "Bug 2: Served patient 1099 did NOT reappear in queue after restart");
+        }
+
+        // Bug 3: Add another non-queue visit after restart -> must not collide with nonQueueVisitId
+        auto nonQ2Res = c2.Post("/api/v1/hospitals/101/patients/1099/visits", nonQVisitReq.dump(), "application/json");
+        ASSERT_TRUE(nonQ2Res != nullptr && nonQ2Res->status == 201,
+                    "Bug 3: Non-queue visit after restart succeeds without ID collision");
+        if (nonQ2Res && nonQ2Res->status == 201) {
+            std::string nonQ2Id = nlohmann::json::parse(nonQ2Res->body)["data"]["visitId"].get<std::string>();
+            ASSERT_TRUE(nonQ2Id != nonQueueVisitId, "Bug 3: Non-queue visit ID is unique across restart");
+        }
+
+        // Bug 5: Diagnosis persisted across restart
+        auto visitsAfterRestart = c2.Get("/api/v1/hospitals/101/patients/1099/visits");
+        if (visitsAfterRestart) {
+            auto vj = nlohmann::json::parse(visitsAfterRestart->body)["data"];
+            bool diagPersisted = false;
+            for (const auto& item : vj) {
+                if (item["visitId"] == queuedVisitId && item["diagnosis"] == "Acute appendicitis") {
+                    diagPersisted = true;
+                }
+            }
+            ASSERT_TRUE(diagPersisted, "Bug 5: Diagnosis persisted across server restart");
+        }
+
+        regServer2.stop();
+    }
+
+    // ==========================================
+    // Test 11: Stage 2 Auth, PBKDF2 Vectors, RBAC & Staff Management
+    // ==========================================
+    std::cout << "\n--- Test 11: Stage 2 Auth, PBKDF2 Vectors, RBAC & Staff Management ---\n";
+    {
+        ASSERT_TRUE(smarter::crypto::verifyPbkdf2TestVectors(), "PBKDF2-HMAC-SHA256 matches published test vectors");
+
+        std::mutex authMutex;
+        smarter::SmartERSystem authSys;
+        ASSERT_TRUE(authSys.initializeDatabase(testDbPath), "Connected to DB for Stage 2 auth tests");
+        smarter::ApiServer authServer(authSys, host, port, allowedOrigin);
+        ASSERT_TRUE(authServer.start(true), "Started server for Stage 2 auth tests");
+        TestClient ac(authSys, authMutex, host, port, allowedOrigin);
+
+        // 1. Unauthenticated access to protected routes -> 401
+        auto unauthServe = ac.Post("/api/v1/hospitals/101/queue/serve-next", "", "application/json");
+        ASSERT_TRUE(unauthServe != nullptr && unauthServe->status == 401, "Unauthenticated serve-next returns 401");
+        auto unauthStaff = ac.Get("/api/v1/staff");
+        ASSERT_TRUE(unauthStaff != nullptr && unauthStaff->status == 401, "Unauthenticated GET /staff returns 401");
+
+        // 2. Wrong password -> 401
+        auto badPw = ac.Post("/api/v1/auth/login",
+                             nlohmann::json({{"username", "doctor"}, {"password", "wrongpass"}}).dump(),
+                             "application/json");
+        ASSERT_TRUE(badPw != nullptr && badPw->status == 401, "Wrong password login returns 401");
+
+        // 3. Admin login -> can manage staff, CANNOT serve patients (403)
+        auto adminLogin = ac.Post("/api/v1/auth/login",
+                                  nlohmann::json({{"username", "admin"}, {"password", "demo"}}).dump(),
+                                  "application/json");
+        ASSERT_TRUE(adminLogin != nullptr && adminLogin->status == 200, "Admin login returns 200");
+        std::string adminToken = nlohmann::json::parse(adminLogin->body)["data"]["token"].get<std::string>();
+        ac.setBearerToken(adminToken);
+
+        auto adminServe = ac.Post("/api/v1/hospitals/101/queue/serve-next", "", "application/json");
+        ASSERT_TRUE(adminServe != nullptr && adminServe->status == 403, "Admin serving patient returns 403 Forbidden");
+
+        // 4. GET /staff returns seeded accounts without hashes
+        auto staffListRes = ac.Get("/api/v1/staff");
+        ASSERT_TRUE(staffListRes != nullptr && staffListRes->status == 200, "Admin GET /staff returns 200");
+        if (staffListRes) {
+            ASSERT_TRUE(staffListRes->body.find("passwordHash") == std::string::npos &&
+                        staffListRes->body.find("password_hash") == std::string::npos &&
+                        staffListRes->body.find("\"salt\"") == std::string::npos,
+                        "GET /staff never returns password hashes or salts");
+        }
+
+        // 5. Doctor of 101 serving 102 -> 403
+        auto doc101Login = ac.Post("/api/v1/auth/login",
+                                   nlohmann::json({{"username", "doctor"}, {"password", "demo"}}).dump(),
+                                   "application/json");
+        ASSERT_TRUE(doc101Login != nullptr && doc101Login->status == 200, "Doctor (101) login returns 200");
+        std::string doc101Token = nlohmann::json::parse(doc101Login->body)["data"]["token"].get<std::string>();
+        ac.setBearerToken(doc101Token);
+
+        auto crossHospServe = ac.Post("/api/v1/hospitals/102/queue/serve-next", "", "application/json");
+        ASSERT_TRUE(crossHospServe != nullptr && crossHospServe->status == 403, "Doctor of 101 serving 102 returns 403 Forbidden");
+
+        // 6. Create new staff, log in, then Admin disables it -> session invalidated (401) and re-login blocked (403)
+        ac.setBearerToken(adminToken);
+        auto createStaffRes = ac.Post("/api/v1/staff",
+                                      nlohmann::json({
+                                          {"username", "tempdoc"},
+                                          {"name", "Dr. Temp"},
+                                          {"role", "Doctor"},
+                                          {"hospitalId", "101"},
+                                          {"password", "secret123"}
+                                      }).dump(),
+                                      "application/json");
+        ASSERT_TRUE(createStaffRes != nullptr && createStaffRes->status == 201, "Admin created tempdoc staff account");
+        std::string tempId = nlohmann::json::parse(createStaffRes->body)["data"]["id"].get<std::string>();
+
+        auto tempLogin = ac.Post("/api/v1/auth/login",
+                                 nlohmann::json({{"username", "tempdoc"}, {"password", "secret123"}}).dump(),
+                                 "application/json");
+        ASSERT_TRUE(tempLogin != nullptr && tempLogin->status == 200, "Newly created tempdoc can log in");
+        std::string tempToken = nlohmann::json::parse(tempLogin->body)["data"]["token"].get<std::string>();
+
+        // Disable tempdoc as Admin
+        ac.setBearerToken(adminToken);
+        auto disableRes = ac.Patch("/api/v1/staff/" + tempId,
+                                   nlohmann::json({{"disabled", true}}).dump(),
+                                   "application/json");
+        ASSERT_TRUE(disableRes != nullptr && disableRes->status == 200, "Admin disabled tempdoc");
+
+        // tempdoc's active session must now fail with 401
+        ac.setBearerToken(tempToken);
+        auto meAfterDisable = ac.Get("/api/v1/auth/me");
+        ASSERT_TRUE(meAfterDisable != nullptr && meAfterDisable->status == 401, "Disabling account ended its active session (401)");
+
+        // tempdoc re-login must fail with 403
+        auto loginAfterDisable = ac.Post("/api/v1/auth/login",
+                                         nlohmann::json({{"username", "tempdoc"}, {"password", "secret123"}}).dump(),
+                                         "application/json");
+        ASSERT_TRUE(loginAfterDisable != nullptr && loginAfterDisable->status == 403, "Disabled account login returns 403");
+
+        authServer.stop();
     }
 
     // Clean up temporary database files

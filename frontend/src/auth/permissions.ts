@@ -14,13 +14,13 @@ export type ActionPermission =
   | 'staff:manage';
 
 const ACTION_PERMISSIONS: Record<ActionPermission, UserRole[]> = {
-  'queue:serveNext': ['Admin', 'Doctor'],
+  'queue:serveNext': ['Doctor'],
   'queue:updateTriage': ['Admin', 'Triage Nurse'],
   'patients:register': ['Admin', 'Triage Nurse', 'Receptionist'],
   'patients:delete': ['Admin', 'Receptionist'],
   'patients:viewClinical': ['Admin', 'Triage Nurse', 'Doctor'],
   'visits:record': ['Admin', 'Triage Nurse'],
-  'visits:update': ['Admin', 'Doctor'],
+  'visits:update': ['Doctor'],
   'visits:viewDiagnosisNotes': ['Admin', 'Triage Nurse', 'Doctor'],
   'hospitals:add': ['Admin'],
   'hospitals:switch': ['Admin'],

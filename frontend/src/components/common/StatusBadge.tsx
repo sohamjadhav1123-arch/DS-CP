@@ -15,7 +15,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
     label = 'In Treatment';
   } else if (norm.includes('discharge') || norm.includes('complete')) {
     className = 'status-badge status-discharged';
-    label = norm.includes('complete') ? 'Completed' : 'Discharged';
+    label = 'Treatment Completed';
   } else if (norm.includes('admit')) {
     className = 'status-badge status-admitted';
     label = 'Admitted';

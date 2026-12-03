@@ -218,6 +218,15 @@ bool EmergencyQueue::hasPatient(const std::string& patientId) const {
     return false;
 }
 
+std::optional<QueueEntry> EmergencyQueue::getEntry(const std::string& patientId) const {
+    for (const auto& entry : heap_) {
+        if (entry.patientId == patientId) {
+            return entry;
+        }
+    }
+    return std::nullopt;
+}
+
 void EmergencyQueue::heapifyUp(size_t index) {
     while (index > 0) {
         size_t parentIdx = parent(index);

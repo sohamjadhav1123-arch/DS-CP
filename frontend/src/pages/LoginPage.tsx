@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
-import { SEEDED_ACCOUNTS } from '../auth/authService';
+import { QUICK_DEMO_ACCOUNTS } from '../auth/authService';
 import { useTheme } from '../context/ThemeContext';
 import {
   HeartPulse,
@@ -269,7 +269,7 @@ export const LoginPage: React.FC = () => {
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
-              {SEEDED_ACCOUNTS.map((acct) => (
+              {QUICK_DEMO_ACCOUNTS.map((acct) => (
                 <button
                   key={acct.id}
                   type="button"

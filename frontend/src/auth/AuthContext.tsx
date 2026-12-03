@@ -1,7 +1,9 @@
-import React, { createContext, useCallback, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState, ReactNode } from 'react';
+import { useNavigate } from 'react-router';
 import { AuthUser } from './authTypes';
-import { authService } from './authService';
+import { authService, clearLocalSession } from './authService';
 import { ActionPermission, canRoleAccessRoute, canRolePerform } from './permissions';
+import { setUnauthorizedHandler } from '../services/api';
 
 interface AuthContextType {
   user: AuthUser | null;
@@ -16,6 +18,29 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(() => authService.getSession());
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      clearLocalSession();
+      setUser(null);
+      navigate('/login', { replace: true });
+    });
+
+    if (authService.getToken()) {
+      void authService.fetchMe().then((me) => {
+        if (me) {
+          setUser(me);
+        } else {
+          setUser(null);
+        }
+      });
+    }
+
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, [navigate]);
 
   const login = useCallback(async (username: string, password: string) => {
     const loggedIn = await authService.login(username, password);

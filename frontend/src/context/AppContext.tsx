@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
-import { Hospital, Patient, QueueEntry, Visit, HospitalStats, HealthStatus } from '../types/api';
+import { Hospital, Patient, QueueEntry, Visit, HospitalStats, HealthStatus, PrescriptionSummaryItem } from '../types/api';
 import { api } from '../services/api';
 import { useAuth } from '../auth/AuthContext';
 
@@ -49,6 +49,18 @@ interface AppContextType {
   addToast: (type: 'success' | 'error' | 'info' | 'warning', title: string, message: string) => void;
   removeToast: (id: string) => void;
   unreadAlertCount: number;
+
+  // Prescription workspace
+  prescriptionSummaries: Record<string, PrescriptionSummaryItem>;
+  activePrescriptionVisitId: string | null;
+  openPrescriptionModal: (visitId: string) => void;
+  closePrescriptionModal: () => void;
+  viewPrescriptionVisitId: string | null;
+  openPrescriptionView: (visitId: string) => void;
+  closePrescriptionView: () => void;
+  hasUnsavedPrescriptionChanges: boolean;
+  setHasUnsavedPrescriptionChanges: (dirty: boolean) => void;
+  confirmDiscardPrescription: () => boolean;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -59,14 +71,46 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
   const [selectedHospitalId, setSelectedHospitalIdState] = useState<string>(() => user?.hospitalId || '');
 
+  const [activePrescriptionVisitId, setActivePrescriptionVisitId] = useState<string | null>(null);
+  const [viewPrescriptionVisitId, setViewPrescriptionVisitId] = useState<string | null>(null);
+  const [hasUnsavedPrescriptionChanges, setHasUnsavedPrescriptionChanges] = useState<boolean>(false);
+  const [prescriptionSummaries, setPrescriptionSummaries] = useState<Record<string, PrescriptionSummaryItem>>({});
+
+  const confirmDiscardPrescription = useCallback(() => {
+    if (!hasUnsavedPrescriptionChanges) return true;
+    return window.confirm('You have unsaved prescription changes. Are you sure you want to leave and discard them?');
+  }, [hasUnsavedPrescriptionChanges]);
+
+  const openPrescriptionModal = useCallback((visitId: string) => {
+    setActivePrescriptionVisitId(visitId);
+  }, []);
+
+  const closePrescriptionModal = useCallback(() => {
+    setActivePrescriptionVisitId(null);
+    setHasUnsavedPrescriptionChanges(false);
+  }, []);
+
+  const openPrescriptionView = useCallback((visitId: string) => {
+    setViewPrescriptionVisitId(visitId);
+  }, []);
+
+  const closePrescriptionView = useCallback(() => {
+    setViewPrescriptionVisitId(null);
+  }, []);
+
   const setSelectedHospitalId = useCallback(
     (id: string) => {
       if (user?.hospitalId && id !== user.hospitalId) {
         return;
       }
+      if (!confirmDiscardPrescription()) {
+        return;
+      }
+      setActivePrescriptionVisitId(null);
+      setHasUnsavedPrescriptionChanges(false);
       setSelectedHospitalIdState(id);
     },
-    [user?.hospitalId]
+    [user?.hospitalId, confirmDiscardPrescription]
   );
 
   useEffect(() => {
@@ -131,7 +175,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const refreshHospitalData = useCallback(async (hId: string) => {
     if (!hId) return;
     try {
-      const [q, pts, vsts, st] = await Promise.all([
+      const [q, pts, vsts, st, rxSum] = await Promise.all([
         api.getQueue(hId).catch((e) => {
           console.warn('[SmartER Frontend] Failed to load queue:', e.message);
           return [];
@@ -148,16 +192,26 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           console.warn('[SmartER Frontend] Failed to load stats:', e.message);
           return null;
         }),
+        user && (user.role === 'Doctor' || user.role === 'Triage Nurse')
+          ? api.getPrescriptionSummary(hId).catch(() => [])
+          : Promise.resolve([]),
       ]);
 
       if (Array.isArray(q)) setQueue(q);
       if (Array.isArray(pts)) setPatients(pts);
       if (Array.isArray(vsts)) setVisits(vsts);
       if (st) setStats(st);
+      if (Array.isArray(rxSum)) {
+        const map: Record<string, PrescriptionSummaryItem> = {};
+        for (const item of rxSum) {
+          map[item.visitId] = item;
+        }
+        setPrescriptionSummaries(map);
+      }
     } catch (err: any) {
       console.warn('[SmartER Frontend] Error refreshing hospital data:', err);
     }
-  }, []);
+  }, [user]);
 
   const refreshAll = useCallback(async () => {
     setIsRefreshing(true);
@@ -212,6 +266,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const res = await api.serveNextPatient(selectedHospitalId);
       addToast('success', 'Patient Served', `${res.patientName || res.patientId} has been called for treatment.`);
       await refreshHospitalData(selectedHospitalId);
+      if (res.visitId) {
+        setActivePrescriptionVisitId(res.visitId);
+      }
       return res;
     } catch (err: any) {
       addToast('error', 'Cannot Serve Patient', err.message);
@@ -236,12 +293,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     _patientId: string,
     visitId: string,
     status: string,
-    _diagnosis?: string
+    diagnosis?: string
   ): Promise<boolean> => {
     if (!selectedHospitalId) return false;
     try {
-      await api.updateVisitStatus(selectedHospitalId, visitId, status);
-      addToast('success', 'Visit Status Updated', `Status changed to ${status}.`);
+      await api.updateVisitStatus(selectedHospitalId, visitId, status, diagnosis);
+      const displayStatus = status === 'Discharged' || status === 'Completed' ? 'Treatment Completed' : status;
+      addToast('success', 'Visit Status Updated', `Status changed to ${displayStatus}.`);
       await refreshHospitalData(selectedHospitalId);
       return true;
     } catch (err: any) {
@@ -353,6 +411,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         addToast,
         removeToast,
         unreadAlertCount,
+        prescriptionSummaries,
+        activePrescriptionVisitId,
+        openPrescriptionModal,
+        closePrescriptionModal,
+        viewPrescriptionVisitId,
+        openPrescriptionView,
+        closePrescriptionView,
+        hasUnsavedPrescriptionChanges,
+        setHasUnsavedPrescriptionChanges,
+        confirmDiscardPrescription,
       }}
     >
       {children}

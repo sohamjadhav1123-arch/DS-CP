@@ -207,7 +207,8 @@ const Visit* VisitHistory::findVisit(const std::string& visitId) const {
 bool VisitHistory::updateVisitStatus(const std::string& hospitalId,
                                      const std::string& patientId,
                                      const std::string& visitId,
-                                     Visit::Status newStatus) {
+                                     Visit::Status newStatus,
+                                     const std::optional<std::string>& diagnosis) {
     Visit* v = findVisit(hospitalId, patientId, visitId);
     if (!v) {
         std::cerr << "[VisitHistory Warning] Visit '" << visitId
@@ -217,6 +218,9 @@ bool VisitHistory::updateVisitStatus(const std::string& hospitalId,
     v->setStatus(newStatus);
     if (newStatus != Visit::Status::Waiting) {
         v->setInEmergencyQueue(false);
+    }
+    if (diagnosis.has_value()) {
+        v->setDiagnosis(*diagnosis);
     }
     return true;
 }

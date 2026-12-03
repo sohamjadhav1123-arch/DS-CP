@@ -39,6 +39,9 @@ set(SMARTER_SOURCES
     src/PatientBST.cpp
     src/VisitHistory.cpp
     src/DatabaseManager.cpp
+    src/AuthService.cpp
+    src/PrescriptionService.cpp
+    src/PrescriptionRoutes.cpp
     src/SmartERSystem.cpp
     src/ApiRoutes.cpp
     src/ApiServer.cpp
@@ -101,6 +104,12 @@ add_executable(test_api_server
 )
 target_link_libraries(test_api_server PRIVATE SQLite3::SQLite3 ${PLATFORM_NETWORK_LIBS})
 
+add_executable(test_prescriptions
+    tests/test_prescriptions.cpp
+    ${SMARTER_SOURCES}
+)
+target_link_libraries(test_prescriptions PRIVATE SQLite3::SQLite3 ${PLATFORM_NETWORK_LIBS})
+
 # Set output directory
 set_target_properties(
     smarter_app
@@ -112,6 +121,7 @@ set_target_properties(
     test_system_integration
     test_database_persistence
     test_api_server
+    test_prescriptions
     PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
@@ -125,3 +135,4 @@ add_test(NAME VisitHistoryTests COMMAND test_visit_history)
 add_test(NAME SystemIntegrationTests COMMAND test_system_integration)
 add_test(NAME DatabasePersistenceTests COMMAND test_database_persistence)
 add_test(NAME ApiServerTests COMMAND test_api_server)
+add_test(NAME PrescriptionTests COMMAND test_prescriptions)

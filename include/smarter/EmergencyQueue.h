@@ -20,6 +20,7 @@ struct QueueEntry {
     std::string patientId;       ///< Unique patient identifier within this hospital
     int triageLevel;             ///< Acuity level (1 to 5)
     int arrivalSequence;         ///< Monotonically increasing arrival counter
+    std::string visitId = "";    ///< Associated visit ID (populated on serve)
 
     /**
      * @brief Determines if this entry has strictly higher priority than another.
@@ -145,6 +146,11 @@ public:
      * @brief Checks if a patient ID is currently present in this queue.
      */
     bool hasPatient(const std::string& patientId) const;
+
+    /**
+     * @brief Retrieves a copy of the queue entry for a given patient if present.
+     */
+    std::optional<QueueEntry> getEntry(const std::string& patientId) const;
 
 private:
     std::string hospitalId_;          ///< Owner hospital ID

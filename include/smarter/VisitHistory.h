@@ -3,6 +3,7 @@
 #include "smarter/Visit.hpp"
 #include <string>
 #include <vector>
+#include <optional>
 #include <iostream>
 #include <cstddef>
 
@@ -121,7 +122,8 @@ public:
     bool updateVisitStatus(const std::string& hospitalId,
                            const std::string& patientId,
                            const std::string& visitId,
-                           Visit::Status newStatus);
+                           Visit::Status newStatus,
+                           const std::optional<std::string>& diagnosis = std::nullopt);
 
     bool updateVisitStatus(const std::string& visitId, Visit::Status newStatus);
 

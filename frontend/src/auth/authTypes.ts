@@ -9,7 +9,6 @@ export interface AuthUser {
 }
 
 export interface StaffAccount extends AuthUser {
-  password: string;
   disabled: boolean;
 }
 
@@ -17,13 +16,15 @@ export interface IAuthService {
   login(username: string, password: string): Promise<AuthUser>;
   logout(): Promise<void>;
   getSession(): AuthUser | null;
-  getStaffAccounts(): StaffAccount[];
+  getToken(): string | null;
+  fetchMe(): Promise<AuthUser | null>;
+  getStaffAccounts(): Promise<StaffAccount[]>;
   addStaffAccount(input: {
     username: string;
     name: string;
     role: UserRole;
     hospitalId: string | null;
     password?: string;
-  }): StaffAccount;
-  toggleStaffDisabled(id: string): StaffAccount[];
+  }): Promise<StaffAccount>;
+  toggleStaffDisabled(id: string, disabled: boolean): Promise<StaffAccount>;
 }

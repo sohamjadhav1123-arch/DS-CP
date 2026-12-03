@@ -313,7 +313,47 @@ g++ -std=c++17 -Wall -Wextra -Iinclude src/*.cpp -o smarter_app.exe
 
 ---
 
-## 7. Data Privacy Notice
+## 13. Prescription Management & Role-Based Authentication
+
+SmartER includes a clinical **Prescription Management** workflow backed by SQLite (`visit_assignments`, `prescriptions`, `prescription_medicines`) and **PBKDF2-HMAC-SHA256** staff authentication (`staff` table, `schema_version = 2`):
+
+- **Doctor Workflow**: Serving a patient from the Emergency Queue records a `visit_assignments` row and opens the **Doctor Prescription Workspace** for that exact `visitId`. Doctors can search a 26-medicine generic catalogue, save incomplete drafts, sign with an electronic signature pad (PNG), finalise, revise (creating a linked draft without signature while keeping the previous version active until finalised), or cancel with a reason.
+- **Nurse Read-Only View**: Triage Nurses see a **Prescription** column in Visit History and prescription state badges in patient pop-ups (`Not Prescribed` / `Not Finalised` / `View Prescription` / `View Latest Version` / `Prescription Cancelled`). Drafts are hidden from nurses at both API and UI levels.
+- **Visit Status Separation**: Finalising a prescription never changes visit status (`In Treatment`), and completing treatment (`Treatment Completed`) warns if no finalised prescription exists without blocking completion.
+
+### Demo Accounts (Password: `demo`)
+| Username | Name | Role | Hospital Scope |
+| :--- | :--- | :--- | :--- |
+| `admin` | Dr. Aarav Mehta | Admin | All Hospitals |
+| `doctor` | Dr. Vikram Rao | Doctor | `101` |
+| `doctor2` | Dr. Neha Kapoor | Doctor | `102` |
+| `nurse` | Ananya Nair | Triage Nurse | `101` |
+| `nurse2` | Kavya Deshmukh | Triage Nurse | `102` |
+| `reception` | Riya Kulkarni | Receptionist | `101` |
+| `reception2` | Pooja Shinde | Receptionist | `102` |
+
+### Authentication, Staff & Prescription Endpoints (`/api/v1`)
+- `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`
+- `GET /staff`, `POST /staff`, `PATCH /staff/{id}` (Admin only)
+- `GET /medicines` (Authenticated)
+- `GET /hospitals/{h}/prescription-summary` (Authenticated, hospital-scoped, no clinical content)
+- `GET /hospitals/{h}/visits/{v}/prescriptions` (Role-filtered: Nurses see only current `FINALIZED`; Doctors see history + own `DRAFT`)
+- `POST /hospitals/{h}/visits/{v}/prescriptions` (Serving Doctor only — create draft)
+- `PATCH /hospitals/{h}/prescriptions/{id}` (Serving Doctor only — edit `DRAFT`)
+- `POST /hospitals/{h}/prescriptions/{id}/finalize` (Serving Doctor only)
+- `POST /hospitals/{h}/prescriptions/{id}/revise` (Serving Doctor only, reason required)
+- `POST /hospitals/{h}/prescriptions/{id}/cancel` (Serving Doctor only, reason required)
+- Protected existing endpoints (Doctor only, own hospital): `POST /hospitals/{h}/queue/serve-next`, `PATCH /hospitals/{h}/visits/{v}/status`
+
+### Limitations (Local Academic Demo)
+- **Open Endpoints**: Existing endpoints not listed as protected above (e.g. hospital/patient/visit listing, registration, patient deletion, triage updates, statistics) remain open without Bearer authentication.
+- **In-Memory Sessions**: Bearer session tokens live in memory with an 8-hour TTL; restarting `smarter_server` requires logging in again.
+- **Electronic Signature**: The canvas signature is an electronic signature / acknowledgement for academic demonstration and is **not** a legally recognised cryptographic digital signature.
+- **Local Demo Only**: Designed for local single-machine academic demonstration, not production clinical deployment.
+
+---
+
+## 14. Data Privacy Notice
 
 All names, symptoms, and identifiers used in demonstration and testing are **completely fictional** and used exclusively for academic demonstration.
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { authService } from '../auth/authService';
 import { useAuth } from '../auth/AuthContext';
 import { StaffAccount, UserRole } from '../auth/authTypes';
@@ -10,7 +10,8 @@ export const StaffPage: React.FC = () => {
   const { user, can } = useAuth();
   const { hospitals, addToast } = useApp();
 
-  const [accounts, setAccounts] = useState<StaffAccount[]>(() => authService.getStaffAccounts());
+  const [accounts, setAccounts] = useState<StaffAccount[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
 
   const [username, setUsername] = useState('');
@@ -18,22 +19,40 @@ export const StaffPage: React.FC = () => {
   const [role, setRole] = useState<UserRole>('Triage Nurse');
   const [hospitalId, setHospitalId] = useState('101');
   const [password, setPassword] = useState('demo');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleAddStaff = (e: React.FormEvent) => {
+  const loadStaff = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const list = await authService.getStaffAccounts();
+      setAccounts(list);
+    } catch (err: any) {
+      addToast('error', 'Failed to Load Staff', err?.message || 'Unable to fetch staff directory.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [addToast]);
+
+  useEffect(() => {
+    void loadStaff();
+  }, [loadStaff]);
+
+  const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!can('staff:manage')) {
       addToast('error', 'Access Denied', 'Only Admins can manage staff accounts.');
       return;
     }
+    setIsSubmitting(true);
     try {
-      authService.addStaffAccount({
+      await authService.addStaffAccount({
         username,
         name,
         role,
         hospitalId: role === 'Admin' ? null : hospitalId,
         password,
       });
-      setAccounts(authService.getStaffAccounts());
+      await loadStaff();
       addToast('success', 'Staff Added', `Created ${role} account "${username.trim().toLowerCase()}".`);
       setUsername('');
       setName('');
@@ -43,10 +62,12 @@ export const StaffPage: React.FC = () => {
       setShowAddModal(false);
     } catch (err: any) {
       addToast('error', 'Cannot Add Staff', err?.message || 'Invalid staff details.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
-  const handleToggleDisable = (target: StaffAccount) => {
+  const handleToggleDisable = async (target: StaffAccount) => {
     if (!can('staff:manage')) {
       addToast('error', 'Access Denied', 'Only Admins can disable staff accounts.');
       return;
@@ -55,13 +76,17 @@ export const StaffPage: React.FC = () => {
       addToast('warning', 'Action Blocked', 'You cannot disable your own currently active Admin account.');
       return;
     }
-    const next = authService.toggleStaffDisabled(target.id);
-    setAccounts(next);
-    addToast(
-      'info',
-      target.disabled ? 'Account Enabled' : 'Account Disabled',
-      `${target.name} (${target.username}) is now ${target.disabled ? 'active' : 'disabled'}.`
-    );
+    try {
+      const updated = await authService.toggleStaffDisabled(target.id, !target.disabled);
+      setAccounts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+      addToast(
+        'info',
+        updated.disabled ? 'Account Disabled' : 'Account Enabled',
+        `${updated.name} (${updated.username}) is now ${updated.disabled ? 'disabled' : 'active'}.`
+      );
+    } catch (err: any) {
+      addToast('error', 'Update Failed', err?.message || 'Failed to update staff account.');
+    }
   };
 
   return (
@@ -75,7 +100,7 @@ export const StaffPage: React.FC = () => {
             <div>
               <h1 className="page-title">Staff &amp; Access Directory</h1>
               <p className="card-subtitle" style={{ marginTop: '4px' }}>
-                Manage frontend demo staff accounts, clinical roles, and facility assignments (stored in localStorage).
+                Manage staff accounts, clinical roles, and facility assignments (persisted in SQLite).
               </p>
             </div>
           </div>

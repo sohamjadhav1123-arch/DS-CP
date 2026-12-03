@@ -6,6 +6,7 @@ import { Visit } from '../types/api';
 import { TriageBadge } from '../components/common/TriageBadge';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { Modal } from '../components/common/Modal';
+import { getPrescriptionStateLabel } from '../components/prescription/PrescriptionView';
 import {
   History,
   PlusCircle,
@@ -14,13 +15,35 @@ import {
   Activity,
   Filter,
   User,
+  FileText,
 } from 'lucide-react';
 
+function getAllowedNextStatuses(visit: Visit): Array<{ value: string; label: string }> {
+  const norm = (visit.status || '').toLowerCase();
+  if (norm === 'waiting') {
+    if (visit.inEmergencyQueue) {
+      return [];
+    }
+    return [{ value: 'In Treatment', label: 'In Treatment' }];
+  }
+  if (norm.includes('treatment')) {
+    return [
+      { value: 'Admitted', label: 'Admitted' },
+      { value: 'Discharged', label: 'Treatment Completed' },
+    ];
+  }
+  if (norm.includes('admit')) {
+    return [{ value: 'Discharged', label: 'Treatment Completed' }];
+  }
+  return [];
+}
+
 export const VisitsPage: React.FC = () => {
-  const { visits, patients, selectedHospital, selectedHospitalId, addVisit, updateVisitStatus, addToast } = useApp();
-  const { can } = useAuth();
+  const { visits, patients, selectedHospital, selectedHospitalId, addVisit, updateVisitStatus, addToast, prescriptionSummaries, openPrescriptionModal, openPrescriptionView } = useApp();
+  const { user, can } = useAuth();
   const canRecordVisit = can('visits:record');
   const canUpdateVisit = can('visits:update');
+  const canSeePrescriptionColumn = user?.role === 'Doctor' || user?.role === 'Triage Nurse';
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -191,7 +214,7 @@ export const VisitsPage: React.FC = () => {
               { id: 'waiting', label: 'Waiting' },
               { id: 'treatment', label: 'In Treatment' },
               { id: 'admitted', label: 'Admitted' },
-              { id: 'discharged', label: 'Discharged' },
+              { id: 'discharged', label: 'Treatment Completed' },
             ].map((st) => (
               <button
                 key={st.id}
@@ -217,6 +240,7 @@ export const VisitsPage: React.FC = () => {
                 <th>Chief Complaint</th>
                 <th>Clinical Notes / Diagnosis</th>
                 <th>Status</th>
+                {canSeePrescriptionColumn && <th>Prescription</th>}
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
@@ -267,14 +291,63 @@ export const VisitsPage: React.FC = () => {
                   <td>
                     <StatusBadge status={v.status} />
                   </td>
+                  {canSeePrescriptionColumn && (
+                    <td>
+                      {(() => {
+                        const sum = prescriptionSummaries[v.visitId];
+                        const state = sum?.displayState;
+                        const label = getPrescriptionStateLabel(state, user?.role);
+                        const canView = Boolean(sum?.canView);
+
+                        if (canView && (state === 'FINALIZED' || state === 'REVISED')) {
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                user?.role === 'Doctor' && sum?.canEdit
+                                  ? openPrescriptionModal(v.visitId)
+                                  : openPrescriptionView(v.visitId)
+                              }
+                              className="btn-secondary"
+                              style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+                            >
+                              <FileText size={12} />
+                              <span>{label}</span>
+                            </button>
+                          );
+                        }
+
+                        if (user?.role === 'Doctor' && sum?.canEdit) {
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => openPrescriptionModal(v.visitId)}
+                              className="btn-primary"
+                              style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+                            >
+                              <FileText size={12} />
+                              <span>{state === 'DRAFT' ? 'Continue Draft' : 'Prescribe'}</span>
+                            </button>
+                          );
+                        }
+
+                        return (
+                          <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                            {label}
+                          </span>
+                        );
+                      })()}
+                    </td>
+                  )}
                   <td>
-                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap' }}>
                       {canUpdateVisit ? (
                         <button
                           type="button"
                           onClick={() => {
+                            const allowed = getAllowedNextStatuses(v);
                             setSelectedVisit(v);
-                            setNewStatus(v.status === 'Completed' ? 'Discharged' : v.status);
+                            setNewStatus(allowed[0]?.value || '');
                             setNewDiagnosis(v.diagnosis || '');
                           }}
                           className="btn-secondary"
@@ -420,20 +493,57 @@ export const VisitsPage: React.FC = () => {
               )}
             </div>
 
-            <div>
-              <label className="form-label" htmlFor="visit-status-select">Clinical Status Transition</label>
-              <select
-                id="visit-status-select"
-                value={newStatus}
-                onChange={(e) => setNewStatus(e.target.value)}
-                className="form-input"
-              >
-                <option value="Waiting">Waiting</option>
-                <option value="In Treatment">In Treatment</option>
-                <option value="Admitted">Admitted</option>
-                <option value="Discharged">Discharged</option>
-              </select>
-            </div>
+            {(() => {
+              const allowedOptions = getAllowedNextStatuses(selectedVisit);
+              if (allowedOptions.length === 0) {
+                const isQueuedWaiting =
+                  (selectedVisit.status || '').toLowerCase() === 'waiting' && selectedVisit.inEmergencyQueue;
+                return (
+                  <div className="surface-inset" style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                    {isQueuedWaiting
+                      ? 'This visit is waiting in the Emergency Queue. Use Serve Next Patient in the Emergency Queue to move it to In Treatment.'
+                      : 'Treatment is already completed for this visit. No further status transitions are allowed.'}
+                  </div>
+                );
+              }
+              return (
+                <div>
+                  <label className="form-label" htmlFor="visit-status-select">Clinical Status Transition</label>
+                  <select
+                    id="visit-status-select"
+                    value={newStatus}
+                    onChange={(e) => setNewStatus(e.target.value)}
+                    className="form-input"
+                  >
+                    {allowedOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  {newStatus === 'Discharged' && (() => {
+                    const rxState = prescriptionSummaries[selectedVisit.visitId]?.displayState;
+                    const hasFinalizedRx = rxState === 'FINALIZED' || rxState === 'REVISED';
+                    if (hasFinalizedRx) return null;
+                    return (
+                      <div
+                        className="surface-inset"
+                        style={{
+                          marginTop: '10px',
+                          padding: '10px 12px',
+                          border: '1px solid var(--gold)',
+                          fontSize: '0.78rem',
+                          color: 'var(--text-main)',
+                        }}
+                      >
+                        <strong>Warning:</strong> This visit has no finalised prescription
+                        {rxState === 'DRAFT' ? ' (only a draft exists)' : ''}. You may still complete treatment now and finalise a prescription afterwards.
+                      </div>
+                    );
+                  })()}
+                </div>
+              );
+            })()}
 
             <div>
               <label className="form-label" htmlFor="visit-diagnosis-input">Diagnosis &amp; Clinical Notes</label>
@@ -457,7 +567,7 @@ export const VisitsPage: React.FC = () => {
               </button>
               <button
                 type="submit"
-                disabled={isUpdatingStatus}
+                disabled={isUpdatingStatus || getAllowedNextStatuses(selectedVisit).length === 0}
                 className="btn-primary"
               >
                 {isUpdatingStatus ? 'Saving...' : 'Update Status'}

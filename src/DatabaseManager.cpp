@@ -270,6 +270,67 @@ bool DatabaseManager::initializeSchema() {
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS staff (
+            staff_id TEXT PRIMARY KEY,
+            username TEXT UNIQUE NOT NULL,
+            name TEXT NOT NULL,
+            role TEXT NOT NULL,
+            hospital_id TEXT,
+            password_hash TEXT NOT NULL,
+            salt TEXT NOT NULL,
+            disabled INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS visit_assignments (
+            visit_id TEXT PRIMARY KEY,
+            doctor_id TEXT NOT NULL,
+            served_at TEXT NOT NULL,
+            FOREIGN KEY (visit_id) REFERENCES visits(visit_id) ON DELETE CASCADE,
+            FOREIGN KEY (doctor_id) REFERENCES staff(staff_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS prescriptions (
+            prescription_id TEXT PRIMARY KEY,
+            visit_id TEXT NOT NULL,
+            hospital_id TEXT NOT NULL,
+            patient_id TEXT NOT NULL,
+            patient_name TEXT NOT NULL,
+            doctor_id TEXT NOT NULL,
+            doctor_name TEXT NOT NULL,
+            version INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL CHECK (status IN ('DRAFT', 'FINALIZED', 'REVISED', 'CANCELLED')),
+            diagnosis TEXT NOT NULL DEFAULT '',
+            signature_data TEXT NOT NULL DEFAULT '',
+            signed_at TEXT NOT NULL DEFAULT '',
+            finalized_at TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            previous_prescription_id TEXT,
+            revision_reason TEXT NOT NULL DEFAULT '',
+            cancel_reason TEXT NOT NULL DEFAULT '',
+            FOREIGN KEY (visit_id) REFERENCES visits(visit_id) ON DELETE RESTRICT,
+            FOREIGN KEY (doctor_id) REFERENCES staff(staff_id),
+            FOREIGN KEY (previous_prescription_id) REFERENCES prescriptions(prescription_id)
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_prescriptions_one_draft_per_visit
+            ON prescriptions(visit_id) WHERE status = 'DRAFT';
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_prescriptions_one_finalized_per_visit
+            ON prescriptions(visit_id) WHERE status = 'FINALIZED';
+
+        CREATE TABLE IF NOT EXISTS prescription_medicines (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            prescription_id TEXT NOT NULL,
+            position INTEGER NOT NULL,
+            medicine_name TEXT NOT NULL,
+            dosage TEXT NOT NULL DEFAULT '',
+            frequency TEXT NOT NULL DEFAULT '',
+            duration TEXT NOT NULL DEFAULT '',
+            instructions TEXT NOT NULL DEFAULT '',
+            FOREIGN KEY (prescription_id) REFERENCES prescriptions(prescription_id) ON DELETE CASCADE
+        );
     )";
 
     char* errmsg = nullptr;
@@ -282,9 +343,9 @@ bool DatabaseManager::initializeSchema() {
         return false;
     }
 
-    // Set schema version if unset
-    if (getSchemaVersion() == 0) {
-        setSchemaVersion(1);
+    // Bump schema version to 2
+    if (getSchemaVersion() < 2) {
+        setSchemaVersion(2);
     }
 
     return true;
@@ -581,8 +642,24 @@ bool DatabaseManager::updateVisitStatus(const std::string& hospitalId,
                                        const std::string& patientId,
                                        const std::string& visitId,
                                        Visit::Status newStatus,
-                                       bool inEmergencyQueue) {
+                                       bool inEmergencyQueue,
+                                       const std::optional<std::string>& diagnosis) {
     if (!isOpen()) return false;
+
+    if (diagnosis.has_value()) {
+        Statement stmt(db_, "UPDATE visits SET status = ?, in_emergency_queue = ?, diagnosis = ? WHERE hospital_id = ? AND patient_id = ? AND visit_id = ?;");
+        if (!stmt.isValid()) return false;
+
+        stmt.bindInt(1, static_cast<int>(newStatus));
+        stmt.bindInt(2, inEmergencyQueue ? 1 : 0);
+        stmt.bindText(3, *diagnosis);
+        stmt.bindText(4, hospitalId);
+        stmt.bindText(5, patientId);
+        stmt.bindText(6, visitId);
+
+        int rc = stmt.step();
+        return rc == SQLITE_DONE;
+    }
 
     Statement stmt(db_, "UPDATE visits SET status = ?, in_emergency_queue = ? WHERE hospital_id = ? AND patient_id = ? AND visit_id = ?;");
     if (!stmt.isValid()) return false;
@@ -599,8 +676,22 @@ bool DatabaseManager::updateVisitStatus(const std::string& hospitalId,
 
 bool DatabaseManager::updateEmergencyTriage(const std::string& hospitalId,
                                            const std::string& patientId,
-                                           int newTriageLevel) {
+                                           int newTriageLevel,
+                                           int arrivalSequence) {
     if (!isOpen()) return false;
+
+    if (arrivalSequence > 0) {
+        Statement stmt(db_, "UPDATE visits SET triage_level = ? WHERE hospital_id = ? AND patient_id = ? AND arrival_sequence = ? AND in_emergency_queue = 1 AND status = 0;");
+        if (!stmt.isValid()) return false;
+
+        stmt.bindInt(1, newTriageLevel);
+        stmt.bindText(2, hospitalId);
+        stmt.bindText(3, patientId);
+        stmt.bindInt(4, arrivalSequence);
+
+        int rc = stmt.step();
+        return rc == SQLITE_DONE;
+    }
 
     Statement stmt(db_, "UPDATE visits SET triage_level = ? WHERE hospital_id = ? AND patient_id = ? AND in_emergency_queue = 1 AND status = 0;");
     if (!stmt.isValid()) return false;
@@ -679,6 +770,152 @@ int DatabaseManager::getMaxArrivalSequence() {
 
 int DatabaseManager::getMaxVisitCounter() {
     return getMetadataInt("max_visit_counter", 0);
+}
+
+// ==========================================
+// 5. Staff & Authentication Operations
+// ==========================================
+
+bool DatabaseManager::insertStaffIfMissing(const StaffRecord& staff) {
+    if (!isOpen()) return false;
+    Statement stmt(db_,
+        "INSERT OR IGNORE INTO staff (staff_id, username, name, role, hospital_id, password_hash, salt, disabled) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?);");
+    if (!stmt.isValid()) return false;
+
+    stmt.bindText(1, staff.staffId);
+    stmt.bindText(2, staff.username);
+    stmt.bindText(3, staff.name);
+    stmt.bindText(4, staff.role);
+    if (staff.hospitalId.has_value() && !staff.hospitalId->empty()) {
+        stmt.bindText(5, *staff.hospitalId);
+    } else {
+        sqlite3_bind_null(stmt.get(), 5);
+    }
+    stmt.bindText(6, staff.passwordHash);
+    stmt.bindText(7, staff.salt);
+    stmt.bindInt(8, staff.disabled ? 1 : 0);
+
+    return stmt.step() == SQLITE_DONE;
+}
+
+bool DatabaseManager::createStaff(const StaffRecord& staff) {
+    if (!isOpen()) return false;
+    Statement stmt(db_,
+        "INSERT INTO staff (staff_id, username, name, role, hospital_id, password_hash, salt, disabled) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?);");
+    if (!stmt.isValid()) return false;
+
+    stmt.bindText(1, staff.staffId);
+    stmt.bindText(2, staff.username);
+    stmt.bindText(3, staff.name);
+    stmt.bindText(4, staff.role);
+    if (staff.hospitalId.has_value() && !staff.hospitalId->empty()) {
+        stmt.bindText(5, *staff.hospitalId);
+    } else {
+        sqlite3_bind_null(stmt.get(), 5);
+    }
+    stmt.bindText(6, staff.passwordHash);
+    stmt.bindText(7, staff.salt);
+    stmt.bindInt(8, staff.disabled ? 1 : 0);
+
+    return stmt.step() == SQLITE_DONE;
+}
+
+static StaffRecord readStaffRow(sqlite3_stmt* s) {
+    StaffRecord r;
+    const unsigned char* c0 = sqlite3_column_text(s, 0);
+    const unsigned char* c1 = sqlite3_column_text(s, 1);
+    const unsigned char* c2 = sqlite3_column_text(s, 2);
+    const unsigned char* c3 = sqlite3_column_text(s, 3);
+    const unsigned char* c4 = sqlite3_column_text(s, 4);
+    const unsigned char* c5 = sqlite3_column_text(s, 5);
+    const unsigned char* c6 = sqlite3_column_text(s, 6);
+    r.staffId = c0 ? reinterpret_cast<const char*>(c0) : "";
+    r.username = c1 ? reinterpret_cast<const char*>(c1) : "";
+    r.name = c2 ? reinterpret_cast<const char*>(c2) : "";
+    r.role = c3 ? reinterpret_cast<const char*>(c3) : "";
+    if (c4 && sqlite3_column_type(s, 4) != SQLITE_NULL) {
+        r.hospitalId = std::string(reinterpret_cast<const char*>(c4));
+    } else {
+        r.hospitalId = std::nullopt;
+    }
+    r.passwordHash = c5 ? reinterpret_cast<const char*>(c5) : "";
+    r.salt = c6 ? reinterpret_cast<const char*>(c6) : "";
+    r.disabled = (sqlite3_column_int(s, 7) != 0);
+    return r;
+}
+
+std::optional<StaffRecord> DatabaseManager::findStaffByUsername(const std::string& username) {
+    if (!isOpen()) return std::nullopt;
+    Statement stmt(db_,
+        "SELECT staff_id, username, name, role, hospital_id, password_hash, salt, disabled "
+        "FROM staff WHERE username = ?;");
+    if (!stmt.isValid()) return std::nullopt;
+    stmt.bindText(1, username);
+    if (stmt.step() == SQLITE_ROW) {
+        return readStaffRow(stmt.get());
+    }
+    return std::nullopt;
+}
+
+std::optional<StaffRecord> DatabaseManager::findStaffById(const std::string& staffId) {
+    if (!isOpen()) return std::nullopt;
+    Statement stmt(db_,
+        "SELECT staff_id, username, name, role, hospital_id, password_hash, salt, disabled "
+        "FROM staff WHERE staff_id = ?;");
+    if (!stmt.isValid()) return std::nullopt;
+    stmt.bindText(1, staffId);
+    if (stmt.step() == SQLITE_ROW) {
+        return readStaffRow(stmt.get());
+    }
+    return std::nullopt;
+}
+
+std::vector<StaffRecord> DatabaseManager::loadAllStaff() {
+    std::vector<StaffRecord> list;
+    if (!isOpen()) return list;
+    Statement stmt(db_,
+        "SELECT staff_id, username, name, role, hospital_id, password_hash, salt, disabled "
+        "FROM staff ORDER BY rowid ASC;");
+    if (!stmt.isValid()) return list;
+    while (stmt.step() == SQLITE_ROW) {
+        list.push_back(readStaffRow(stmt.get()));
+    }
+    return list;
+}
+
+bool DatabaseManager::setStaffDisabled(const std::string& staffId, bool disabled) {
+    if (!isOpen()) return false;
+    Statement stmt(db_, "UPDATE staff SET disabled = ? WHERE staff_id = ?;");
+    if (!stmt.isValid()) return false;
+    stmt.bindInt(1, disabled ? 1 : 0);
+    stmt.bindText(2, staffId);
+    return stmt.step() == SQLITE_DONE;
+}
+
+bool DatabaseManager::recordVisitAssignment(const std::string& visitId,
+                                          const std::string& doctorId,
+                                          const std::string& servedAt) {
+    if (!isOpen()) return false;
+    Statement stmt(db_,
+        "INSERT OR REPLACE INTO visit_assignments (visit_id, doctor_id, served_at) VALUES (?, ?, ?);");
+    if (!stmt.isValid()) return false;
+    stmt.bindText(1, visitId);
+    stmt.bindText(2, doctorId);
+    stmt.bindText(3, servedAt);
+    return stmt.step() == SQLITE_DONE;
+}
+
+bool DatabaseManager::hasAnyPrescriptionForPatient(const std::string& hospitalId,
+                                                 const std::string& patientId) {
+    if (!isOpen()) return false;
+    Statement stmt(db_,
+        "SELECT 1 FROM prescriptions WHERE hospital_id = ? AND patient_id = ? LIMIT 1;");
+    if (!stmt.isValid()) return false;
+    stmt.bindText(1, hospitalId);
+    stmt.bindText(2, patientId);
+    return stmt.step() == SQLITE_ROW;
 }
 
 // ==========================================

@@ -32,6 +32,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenMobileNav }) => {
     unreadAlertCount,
     queue,
     refreshAll,
+    confirmDiscardPrescription,
+    closePrescriptionModal,
   } = useApp();
   const navigate = useNavigate();
 
@@ -347,6 +349,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenMobileNav }) => {
                   className="btn-danger"
                   style={{ width: '100%', justifyContent: 'flex-start', padding: '7px 12px', fontSize: '0.78rem', marginTop: '4px' }}
                   onClick={async () => {
+                    if (!confirmDiscardPrescription()) return;
+                    closePrescriptionModal();
                     setShowProfileMenu(false);
                     await logout();
                     navigate('/login', { replace: true });
